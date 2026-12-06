@@ -1,0 +1,21 @@
+{
+  "name": "quangbao-led-backend",
+  "version": "1.0.0",
+  "description": "Backend Node.js cho he thong hien thi ma tran den quang bao 8x32",
+  "main": "src/server.js",
+  "engines": {
+    "node": ">=22.14.0"
+  },
+  "scripts": {
+    "start": "node src/server.js",
+    "simulate": "node tools/simulate-device.js"
+  },
+  "dependencies": {
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.7",
+    "express": "^4.21.2",
+    "mqtt": "^5.10.4",
+    "node-cron": "^3.0.3",
+    "socket.io": "^4.8.1"
+  }
+}
