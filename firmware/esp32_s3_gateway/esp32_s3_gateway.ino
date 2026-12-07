@@ -30,9 +30,10 @@ String topicSensor;
 String topicButton;
 String mqttClientId;
 
-// --- Bien non-blocking reconnect ---
+// --- Bien non-blocking reconnect & heartbeat ---
 unsigned long lastWifiAttemptMs = 0;
 unsigned long lastMqttAttemptMs = 0;
+unsigned long lastHeartbeatMs = 0;
 bool wifiConnecting = false;
 
 // --- Bo dem nhan UART1 ---
@@ -58,6 +59,26 @@ String buildClientId() {
 // XU LY LENH NHAN TU MQTT -> CHUYEN XUONG ARDUINO UNO QUA SERIAL1
 // ============================================================================
 
+// Gui lenh xuong Arduino Uno theo tung doan nho (tranh tran buffer 64 byte cua SoftwareSerial)
+void sendUartToUno(const String& msg) {
+  Serial1.write('\n'); // Xoa bo dem cu neu co nhieu tren duong day
+  Serial1.flush();
+  delay(5);
+
+  const size_t CHUNK_SIZE = 24;
+  size_t len = msg.length();
+  for (size_t i = 0; i < len; i += CHUNK_SIZE) {
+    size_t chunkLen = (i + CHUNK_SIZE <= len) ? CHUNK_SIZE : (len - i);
+    Serial1.write((const uint8_t*)(msg.c_str() + i), chunkLen);
+    Serial1.flush();
+    if (i + CHUNK_SIZE < len) {
+      delay(12); // Cho Arduino Uno kip rut byte khoi buffer 64 byte
+    }
+  }
+  Serial1.write('\n');
+  Serial1.flush();
+}
+
 void onMqttMessage(char* topic, byte* payload, unsigned int length) {
   if (length == 0 || length >= 480) {
     Serial.println(F("[MQTT] Bo qua payload rong hoac qua dai"));
@@ -80,9 +101,8 @@ void onMqttMessage(char* topic, byte* payload, unsigned int length) {
   }
 
   if (String(topic) == topicCommand) {
-    // Gui xuong Arduino Uno, ket thuc bang '\n'
-    Serial1.print(msg);
-    Serial1.print('\n');
+    // Gui xuong Arduino Uno theo tung doan nho, ket thuc bang '\n'
+    sendUartToUno(msg);
     Serial.print(F("[MQTT->UART] "));
     Serial.println(msg);
 
@@ -105,12 +125,16 @@ void ensureWifi(unsigned long now) {
     return;
   }
 
-  if (now - lastWifiAttemptMs >= RECONNECT_INTERVAL_MS || lastWifiAttemptMs == 0) {
+  // Chi goi lai WiFi.begin sau 15 giay de khong cat ngang qua trinh bat tay DHCP
+  if (lastWifiAttemptMs == 0 || (now - lastWifiAttemptMs >= WIFI_RETRY_INTERVAL_MS)) {
     lastWifiAttemptMs = now;
     wifiConnecting = true;
     Serial.print(F("[WiFi] Dang ket noi toi: "));
-    Serial.println(WIFI_SSID);
-    WiFi.mode(WIFI_STA);
+    Serial.print(WIFI_SSID);
+    Serial.print(F(" (status="));
+    Serial.print((int)WiFi.status());
+    Serial.println(F(")"));
+    WiFi.disconnect(false);
     WiFi.begin(WIFI_SSID, WIFI_PASS);
   }
 }
@@ -145,10 +169,19 @@ void ensureMqtt(unsigned long now) {
     mqtt.subscribe(topicCommand.c_str());
     // Publish trang thai online (retained = true) de backend dong bo lai
     mqtt.publish(topicStatus.c_str(), "{\"online\":true}", true);
+    lastHeartbeatMs = now;
   } else {
     Serial.print(F("[MQTT] Ket noi that bai, rc="));
     Serial.println(mqtt.state());
   }
+}
+
+void pollHeartbeat(unsigned long now) {
+  if (!mqtt.connected()) return;
+  if (now - lastHeartbeatMs < HEARTBEAT_INTERVAL_MS) return;
+  lastHeartbeatMs = now;
+  mqtt.publish(topicStatus.c_str(), "{\"online\":true,\"hb\":true}", false);
+  Serial.println(F("[MQTT] Heartbeat -> online:true"));
 }
 
 // ============================================================================
@@ -218,8 +251,12 @@ void pollSerial1() {
 
 void setup() {
   Serial.begin(115200);
+  Serial1.setRxBufferSize(512);
   Serial1.begin(UART_BAUD, SERIAL_8N1, UART_RX_PIN, UART_TX_PIN);
   randomSeed((unsigned long)esp_random());
+
+  WiFi.mode(WIFI_STA);
+  WiFi.setAutoReconnect(true);
 
   String prefix = String(MQTT_TOPIC_PREFIX);
   topicCommand = prefix + "command";
@@ -230,6 +267,8 @@ void setup() {
 
   mqtt.setServer(MQTT_BROKER, MQTT_PORT);
   mqtt.setBufferSize(512);
+  mqtt.setKeepAlive(15);
+  mqtt.setSocketTimeout(5);
   mqtt.setCallback(onMqttMessage);
 
   Serial.println(F("=== ESP32-S3 GATEWAY KHOI DONG ==="));
@@ -243,6 +282,7 @@ void loop() {
 
   if (mqtt.connected()) {
     mqtt.loop();
+    pollHeartbeat(now);
   }
 
   pollSerial1();

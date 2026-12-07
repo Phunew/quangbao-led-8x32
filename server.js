@@ -38,7 +38,7 @@ const TOPICS = {
 
 const HISTORY_FILE = path.join(__dirname, 'history.json');
 const MAX_HISTORY = 20;
-const OFFLINE_TIMEOUT_MS = 30000;
+const OFFLINE_TIMEOUT_MS = 35000; // > 2 lan chu ky heartbeat 15s cua ESP32-S3
 const GOLD_REFRESH_MS = 15 * 60 * 1000; // 15 phut
 
 const GOLD_URLS = [
@@ -393,22 +393,30 @@ mqttClient.on('message', (topic, buf) => {
     return;
   }
 
-  // 6.1. Trang thai Online/Offline (LWT) & dong bo lai khi ESP32 vua bat
+  // 6.1. Trang thai Online/Offline (LWT), heartbeat (hb) & dong bo lai khi ESP32 vua bat
   if (topic === TOPICS.status) {
+    const wasOnline = device.online;
     if (data.online === false) {
       device.online = false;
       device.offlineReason = 'ESP32 mất kết nối (LWT)';
+      io.emit('device', device);
+      broadcastState();
     } else if (data.online === true) {
       device.online = true;
       device.lastSeenAt = Date.now();
       device.offlineReason = null;
-      if (!data.ack) {
+
+      if (!data.ack && !data.hb) {
         console.log('[SYNC] ESP32 vua online -> gui lai trang thai LED');
         publishCommandToEsp32();
       }
+
+      io.emit('device', device);
+      // Chi broadcastState khi chuyen tu Offline -> Online hoac co lenh dong bo, tranh reset form tren Web moi 15s
+      if (!wasOnline || (!data.ack && !data.hb)) {
+        broadcastState();
+      }
     }
-    io.emit('device', device);
-    broadcastState();
     return;
   }
 
@@ -470,13 +478,13 @@ mqttClient.on('message', (topic, buf) => {
   }
 });
 
-// Watchdog kiem tra moi 5 giay: qua 30 giay khong co cam bien -> danh dau Offline
+// Watchdog kiem tra moi 5 giay: qua 35 giay khong co heartbeat/cam bien -> danh dau Offline
 setInterval(() => {
   if (!device.online) return;
-  const lastRef = device.lastSensorAt || device.lastSeenAt;
-  if (lastRef && Date.now() - lastRef > OFFLINE_TIMEOUT_MS) {
+  const lastRef = Math.max(device.lastSensorAt || 0, device.lastSeenAt || 0);
+  if (lastRef > 0 && Date.now() - lastRef > OFFLINE_TIMEOUT_MS) {
     device.online = false;
-    device.offlineReason = 'Quá 30 giây không nhận được dữ liệu cảm biến';
+    device.offlineReason = 'Quá 35 giây không nhận được tín hiệu từ ESP32-S3';
     io.emit('device', device);
     broadcastState();
   }

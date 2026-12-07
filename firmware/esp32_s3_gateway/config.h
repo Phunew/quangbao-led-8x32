@@ -20,7 +20,9 @@
 #define UART_TX_PIN         9     // Noi truc tiep vao Arduino D4 (RX)
 #define UART_BAUD           9600
 
-// --- Chu ky thu ket noi lai (non-blocking) ---
-#define RECONNECT_INTERVAL_MS 5000UL
+// --- Chu ky thu ket noi lai & heartbeat (non-blocking) ---
+#define RECONNECT_INTERVAL_MS   5000UL   // Thu ket noi lai MQTT moi 5 giay
+#define WIFI_RETRY_INTERVAL_MS  15000UL  // Thu goi lai WiFi.begin moi 15 giay (tranh cat ngang DHCP)
+#define HEARTBEAT_INTERVAL_MS   15000UL  // Gui heartbeat len MQTT moi 15 giay de giu trang thai Online
 
 #endif // CONFIG_H

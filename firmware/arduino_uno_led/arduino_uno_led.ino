@@ -223,8 +223,14 @@ void applyDisplay() {
   P.displayReset();
 }
 
-void processCommandLine(const char* line) {
-  if (!line || line[0] != '{') return;
+void processCommandLine(const char* rawLine) {
+  if (!rawLine) return;
+  // Bo qua ky tu nhieu dau dong (neu co) va bat dau tu dau '{'
+  const char* line = strchr(rawLine, '{');
+  if (!line) return;
+
+  Serial.print(F("[UNO] RX: "));
+  Serial.println(line);
 
   bool needReapply = false;
   bool brightnessOnly = false;
@@ -246,6 +252,10 @@ void processCommandLine(const char* line) {
   }
 
   if (parseJsonString(line, "e", strBuf, 2)) {
+    // Ho tro ca ma PR->ST va BL->FD de tuong thich truc tiep
+    if (strcmp(strBuf, "PR") == 0) strcpy(strBuf, "ST");
+    else if (strcmp(strBuf, "BL") == 0) strcpy(strBuf, "FD");
+
     if (strcmp(strBuf, "SL") == 0 || strcmp(strBuf, "SR") == 0 ||
         strcmp(strBuf, "ST") == 0 || strcmp(strBuf, "FD") == 0 ||
         strcmp(strBuf, "WP") == 0 || strcmp(strBuf, "OP") == 0) {
@@ -294,6 +304,10 @@ void pollUart() {
       rxIdx = 0;
       rxOverflow = false;
     } else {
+      // Chi bat dau ghi vao bo dem khi gap '{' de tranh nhieu khi ESP32 khoi dong
+      if (rxIdx == 0 && c != '{') {
+        continue;
+      }
       if (rxIdx < RX_BUF_SIZE - 1) {
         rxBuf[rxIdx++] = c;
       } else {
@@ -365,6 +379,7 @@ void pollSensor(unsigned long now) {
   float t = dht.readTemperature();
 
   if (isnan(h) || isnan(t)) {
+    Serial.println(F("[UNO] DHT11 doc loi (NaN)"));
     return; // Bo qua neu doc loi
   }
 
@@ -373,6 +388,11 @@ void pollSensor(unsigned long now) {
   espSerial.print(F(",\"hum\":"));
   espSerial.print(h, 1);
   espSerial.println(F("}"));
+
+  Serial.print(F("[UNO] TX sensor T="));
+  Serial.print(t, 1);
+  Serial.print(F(" H="));
+  Serial.println(h, 1);
 }
 
 // ============================================================================
@@ -380,6 +400,7 @@ void pollSensor(unsigned long now) {
 // ============================================================================
 
 void setup() {
+  Serial.begin(115200);
   pinMode(BTN_MODE_PIN, INPUT_PULLUP);
   pinMode(BTN_ACT_PIN, INPUT_PULLUP);
 
@@ -390,6 +411,8 @@ void setup() {
   P.setIntensity(currentBrightness);
   P.displayClear();
   applyDisplay();
+
+  Serial.println(F("=== ARDUINO UNO LED 8x32 SAN SANG ==="));
 }
 
 void loop() {
@@ -406,7 +429,10 @@ void loop() {
     }
   }
 
-  // 3. Kiem tra nut bam & doc cam bien theo millis()
+  // 3. Doc lai UART ngay sau displayAnimate() de giu buffer 64 byte luon rong
+  pollUart();
+
+  // 4. Kiem tra nut bam & doc cam bien theo millis()
   unsigned long now = millis();
   pollButtons(now);
   pollSensor(now);
