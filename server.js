@@ -1,17 +1,3 @@
-/**
- * ============================================================================
- * SERVER QUANG BAO LED 8x32 - BAN TOI GIAN (EXPRESS + SOCKET.IO + MQTT)
- * ============================================================================
- * Chuc nang chinh:
- *   1. Phuc vu giao dien Web tinh tai thu muc public/ (public/index.html)
- *   2. Ket noi MQTT HiveMQ (broker.hivemq.com:1883, prefix quangbao_esp32s3_duongphu/)
- *   3. Cung cap REST API (/api/display, /api/state, /api/gold/refresh, /api/logs, /api/health)
- *   4. Dong bo realtime voi trinh duyet qua Socket.IO (state, sensor, device)
- *   5. Tu dong cap nhat gia vang SJC (co du phong stale) & tu day nhiet do/do am xuong ESP32
- *   6. Luu lich su 20 lenh gan nhat trong bo nho va tep history.json
- * ============================================================================
- */
-
 const fs = require('fs');
 const path = require('path');
 const http = require('http');
@@ -20,73 +6,52 @@ const cors = require('cors');
 const mqtt = require('mqtt');
 const { Server } = require('socket.io');
 
-// ============================================================================
-// 1. CAU HINH HE THONG & HANG SO
-// ============================================================================
-
-const PORT = Number(process.env.PORT || 3000);
-const HOST = '0.0.0.0';
-const MQTT_BROKER_URL = process.env.MQTT_BROKER_URL || 'mqtt://broker.hivemq.com:1883';
-const TOPIC_PREFIX = (process.env.MQTT_TOPIC_PREFIX || 'quangbao_esp32s3_duongphu/').replace(/\/?$/, '/');
-
-const TOPICS = {
-  command: `${TOPIC_PREFIX}command`,
-  status: `${TOPIC_PREFIX}status`,
-  sensor: `${TOPIC_PREFIX}sensor`,
-  button: `${TOPIC_PREFIX}button`,
+const CONG_CHAY = Number(process.env.PORT || 3000);
+const DIA_CHI_LANG_NGHE = '0.0.0.0';
+const DIA_CHI_MQTT = process.env.MQTT_BROKER_URL || 'mqtt://broker.hivemq.com:1883';
+const TIEN_TO_TOPIC = (process.env.MQTT_TOPIC_PREFIX || 'quangbao_esp32s3_duongphu/').replace(/\/?$/, '/');
+const CHU_DE_MQTT = {
+  lenh: `${TIEN_TO_TOPIC}command`,
+  trangThai: `${TIEN_TO_TOPIC}status`,
+  camBien: `${TIEN_TO_TOPIC}sensor`,
+  nutBam: `${TIEN_TO_TOPIC}button`,
 };
-
-const HISTORY_FILE = path.join(__dirname, 'history.json');
-const MAX_HISTORY = 20;
-const OFFLINE_TIMEOUT_MS = 35000; // > 2 lan chu ky heartbeat 15s cua ESP32-S3
-const GOLD_REFRESH_MS = 15 * 60 * 1000; // 15 phut
-
-const GOLD_URLS = [
+const TEP_LICH_SU = path.join(__dirname, 'history.json');
+const SO_LICH_SU_TOI_DA = 20;
+const THOI_GIAN_MAT_KET_NOI_MS = 35000;
+const CHU_KY_GIA_VANG_MS = 15 * 60 * 1000;
+const DANH_SACH_NGUON_VANG = [
   process.env.GOLD_API_PRIMARY_URL || 'https://www.vang.today/api/prices?type=SJL1L10',
   process.env.GOLD_API_SECONDARY_URL || 'https://www.vang.today/api/prices?type=DOHNL',
 ];
-
-const VALID_MODES = ['custom', 'temp', 'hum', 'gold'];
-const VALID_EFFECTS = ['SL', 'SR', 'PR', 'BL'];
-
-// 4 kich ban nhanh dung cho nut cung D6 (NEXT_SCENARIO)
-const QUICK_SCENARIOS = [
+const CHE_DO_HOP_LE = ['custom', 'temp', 'hum', 'gold'];
+const HIEU_UNG_HOP_LE = ['SL', 'SR', 'PR', 'BL'];
+const KICH_BAN_NHANH = [
   'XIN CHAO QUANG BAO LED 8X32',
   'KHUYEN MAI GIAM GIA 30% HOM NAY',
   'HE THONG HOAT DONG BINH THUONG',
   'CHUC MOT NGAY TOT LANH',
 ];
 
-// ============================================================================
-// 2. TRANG THAI TRONG BO NHO (STATE)
-// ============================================================================
-
-const state = {
-  mode: 'custom',          // custom | temp | hum | gold
-  power: 1,                // 1: Bat, 0: Tat
+const trangThai = {
+  mode: 'custom',
+  power: 1,
   text: 'XIN CHAO QUANG BAO LED 8X32',
   displayText: 'XIN CHAO QUANG BAO LED 8X32',
-  effect: 'SL',            // SL | SR | PR | BL
-  speed: 55,               // 1..100
-  brightness: 8,           // 0..15
-  scenarioIndex: 0,
+  effect: 'SL',
+  speed: 55,
+  brightness: 8,
+  viTriKichBan: 0,
 };
-
-const device = {
+const thietBi = {
   online: false,
   mqttConnected: false,
   lastSeenAt: null,
   lastSensorAt: null,
   offlineReason: 'Chưa nhận tín hiệu từ ESP32-S3',
 };
-
-const sensor = {
-  temp: null,
-  hum: null,
-  updatedAt: null,
-};
-
-let gold = {
+const camBien = { temp: null, hum: null, updatedAt: null };
+let giaVang = {
   brand: 'SJC 9999',
   buy: 134000000,
   sell: 138000000,
@@ -95,18 +60,12 @@ let gold = {
   stale: true,
   updatedAt: null,
 };
+let danhSachLichSu = [];
+let lenhCuoiCung = null;
 
-let historyLogs = [];
-let lastCommand = null;
-
-// ============================================================================
-// 3. CAC HAM TIEN ICH XU LY CHUOI, THOI GIAN & LICH SU JSON
-// ============================================================================
-
-/** Chuyen chuoi tieng Viet co dau thanh ASCII IN HOA toi da 100 ky tu */
-function toAsciiUpper(input, maxLen = 100) {
-  if (input === null || input === undefined) return '';
-  return String(input)
+function chuyenChuKhongDau(chuoiVao, doDaiToiDa = 100) {
+  if (chuoiVao === null || chuoiVao === undefined) return '';
+  return String(chuoiVao)
     .replace(/đ/g, 'd')
     .replace(/Đ/g, 'D')
     .normalize('NFD')
@@ -115,445 +74,295 @@ function toAsciiUpper(input, maxLen = 100) {
     .replace(/[^\x20-\x7E]/g, ' ')
     .replace(/\s+/g, ' ')
     .trim()
-    .slice(0, maxLen);
+    .slice(0, doDaiToiDa);
 }
 
-/** Kep gia tri so nguyen trong khoang [min, max] */
-function clampInt(val, min, max, fallback) {
-  const n = Number(val);
-  if (!Number.isFinite(n)) return fallback;
-  return Math.max(min, Math.min(max, Math.round(n)));
+function gioiHanSoNguyen(giaTri, nhoNhat, lonNhat, macDinh) {
+  const so = Number(giaTri);
+  return Number.isFinite(so) ? Math.max(nhoNhat, Math.min(lonNhat, Math.round(so))) : macDinh;
 }
 
-/** Anh xa hieu ung Web/API (PR/BL) sang ma firmware Arduino Uno hieu (ST/FD) */
-function mapEffectToFirmware(effect) {
-  const code = String(effect || 'SL').toUpperCase();
-  if (code === 'PR') return 'ST';
-  if (code === 'BL') return 'FD';
-  if (['SL', 'SR', 'ST', 'FD', 'WP', 'OP'].includes(code)) return code;
-  return 'SL';
+function chuyenMaHieuUngUno(hieuUng) {
+  const ma = String(hieuUng || 'SL').toUpperCase();
+  if (ma === 'PR') return 'ST';
+  if (ma === 'BL') return 'FD';
+  return ['SL', 'SR', 'ST', 'FD', 'WP', 'OP'].includes(ma) ? ma : 'SL';
 }
 
-/** Lay thoi gian hien tai theo mui gio Viet Nam (Asia/Ho_Chi_Minh) */
-function getVietnamTimeString() {
-  return new Date().toLocaleString('vi-VN', {
-    timeZone: 'Asia/Ho_Chi_Minh',
-    hour12: false,
-  });
+function layGioVietNam() {
+  return new Date().toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', hour12: false });
 }
 
-/** Nap 20 lenh gan nhat tu tep history.json khi khoi dong server */
-function loadHistory() {
+function napLichSuTuTep() {
   try {
-    if (!fs.existsSync(HISTORY_FILE)) return;
-    const raw = fs.readFileSync(HISTORY_FILE, 'utf8');
-    const parsed = JSON.parse(raw);
-    if (Array.isArray(parsed)) {
-      historyLogs = parsed.slice(0, MAX_HISTORY);
-    }
-  } catch (err) {
-    console.warn('[HISTORY] Khong doc duoc history.json:', err.message);
-  }
+    if (!fs.existsSync(TEP_LICH_SU)) return;
+    const duLieu = JSON.parse(fs.readFileSync(TEP_LICH_SU, 'utf8'));
+    if (Array.isArray(duLieu)) danhSachLichSu = duLieu.slice(0, SO_LICH_SU_TOI_DA);
+  } catch {}
 }
 
-/** Ghi lai 20 lenh gan nhat ra tep history.json */
-function saveHistory() {
-  try {
-    fs.writeFileSync(HISTORY_FILE, JSON.stringify(historyLogs, null, 2), 'utf8');
-  } catch (err) {
-    console.warn('[HISTORY] Loi luu history.json:', err.message);
-  }
-}
-
-/** Them 1 ban ghi lich su moi vao dau danh sach (giu toi da 20 dong) */
-function addLog(source, note) {
-  const entry = {
+function luuThemLichSu(nguon, ghiChu) {
+  const banGhi = {
     id: Date.now(),
-    time: getVietnamTimeString(),
-    source, // WEB | AUTO | HARDWARE_BUTTON
-    mode: state.mode,
-    power: state.power,
-    text: state.displayText,
-    effect: state.effect,
-    speed: state.speed,
-    brightness: state.brightness,
-    temp: sensor.temp,
-    hum: sensor.hum,
-    note,
+    time: layGioVietNam(),
+    source: nguon,
+    mode: trangThai.mode,
+    power: trangThai.power,
+    text: trangThai.displayText,
+    effect: trangThai.effect,
+    speed: trangThai.speed,
+    brightness: trangThai.brightness,
+    temp: camBien.temp,
+    hum: camBien.hum,
+    note: ghiChu,
   };
-  historyLogs.unshift(entry);
-  if (historyLogs.length > MAX_HISTORY) {
-    historyLogs = historyLogs.slice(0, MAX_HISTORY);
-  }
-  saveHistory();
-  return entry;
+  danhSachLichSu = [banGhi, ...danhSachLichSu].slice(0, SO_LICH_SU_TOI_DA);
+  try {
+    fs.writeFileSync(TEP_LICH_SU, JSON.stringify(danhSachLichSu, null, 2), 'utf8');
+  } catch {}
+  return banGhi;
 }
 
-// ============================================================================
-// 4. LOGIC TAO CHUOI HIEN THI & LAY GIA VANG SJC
-// ============================================================================
-
-/** Tao chuoi hien thi len LED tuong ung voi 4 che do: custom | temp | hum | gold */
-function buildDisplayText(mode = state.mode, customText = state.text) {
-  if (mode === 'temp') {
-    return sensor.temp !== null ? `NHIET DO: ${sensor.temp.toFixed(1)}C` : 'NHIET DO: --.-C';
-  }
-  if (mode === 'hum') {
-    return sensor.hum !== null ? `DO AM: ${sensor.hum.toFixed(1)}%` : 'DO AM: --.-%';
-  }
-  if (mode === 'gold') {
-    return toAsciiUpper(`GIA VANG ${gold.displayText}`, 100);
-  }
-  return toAsciiUpper(customText, 100) || 'XIN CHAO';
+function taoChuoiHienThi(cheDo = trangThai.mode, chuTuyChinh = trangThai.text) {
+  if (cheDo === 'temp') return camBien.temp !== null ? `NHIET DO: ${camBien.temp.toFixed(1)}C` : 'NHIET DO: --.-C';
+  if (cheDo === 'hum') return camBien.hum !== null ? `DO AM: ${camBien.hum.toFixed(1)}%` : 'DO AM: --.-%';
+  if (cheDo === 'gold') return chuyenChuKhongDau(`GIA VANG ${giaVang.displayText}`, 100);
+  return chuyenChuKhongDau(chuTuyChinh, 100) || 'XIN CHAO';
 }
 
-/** Goi API cong khai lay gia vang SJC/DOJI, tu dong chuyen sang du phong neu loi */
-async function refreshGoldPrice(notifyIfGoldMode = true) {
-  for (const url of GOLD_URLS) {
-    try {
-      const res = await fetch(url, {
-        signal: AbortSignal.timeout(7000),
-        headers: { Accept: 'application/json', 'User-Agent': 'QuangBaoLED/1.0' },
-      });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const data = await res.json();
+const ungDung = express();
+ungDung.use(cors());
+ungDung.use(express.json());
+ungDung.use(express.static(path.join(__dirname, 'public')));
 
-      if (data && data.success && Number(data.buy) > 0 && Number(data.sell) > 0) {
-        const buy = Number(data.buy);
-        const sell = Number(data.sell);
-        const buyTr = (buy >= 1e6 ? buy / 1e6 : buy).toFixed(1);
-        const sellTr = (sell >= 1e6 ? sell / 1e6 : sell).toFixed(1);
-        const brand = data.name || 'SJC 9999';
-        const shortBrand = /DOJI/i.test(brand) ? 'DOJI' : 'SJC';
-
-        gold = {
-          brand,
-          buy,
-          sell,
-          displayText: `${shortBrand} ${buyTr}/${sellTr}TR`,
-          source: `vang.today (${brand})`,
-          stale: false,
-          updatedAt: getVietnamTimeString(),
-        };
-
-        // Neu LED dang hien thi gia vang -> tu cap nhat xuong ESP32
-        if (notifyIfGoldMode && state.mode === 'gold') {
-          const nextText = buildDisplayText('gold');
-          if (nextText !== state.displayText) {
-            state.displayText = nextText;
-            publishCommandToEsp32();
-            addLog('AUTO', `Cập nhật giá vàng (${gold.displayText})`);
-          }
-        }
-        broadcastState();
-        return { ok: true, gold };
-      }
-    } catch (err) {
-      console.warn(`[GOLD] Nguon ${url} loi: ${err.message}`);
-    }
-  }
-
-  // Tat ca nguon loi -> giu du lieu du phong va bat co stale = true
-  gold = {
-    ...gold,
-    stale: true,
-    source: gold.source.includes('Dự phòng') ? gold.source : `${gold.source} (Dự phòng)`,
-    updatedAt: gold.updatedAt || getVietnamTimeString(),
-  };
-  broadcastState();
-  return { ok: false, gold };
-}
-
-// ============================================================================
-// 5. KHOI TAO EXPRESS, SOCKET.IO & MQTT CLIENT
-// ============================================================================
-
-const app = express();
-app.use(cors());
-app.use(express.json());
-app.use(express.static(path.join(__dirname, 'public')));
-
-const server = http.createServer(app);
-const io = new Server(server, { cors: { origin: '*' } });
-
-const mqttClientId = `quangbao-srv-${Math.random().toString(16).slice(2, 10)}`;
-const mqttClient = mqtt.connect(MQTT_BROKER_URL, {
-  clientId: mqttClientId,
+const mayChuHttp = http.createServer(ungDung);
+const kenhSocket = new Server(mayChuHttp, { cors: { origin: '*' } });
+const khachMqtt = mqtt.connect(DIA_CHI_MQTT, {
+  clientId: `quangbao-srv-${Math.random().toString(16).slice(2, 10)}`,
   clean: true,
   reconnectPeriod: 5000,
 });
 
-/** Dong goi lenh JSON 1 dong gui xuong ESP32-S3 -> Arduino Uno */
-function buildFirmwareCommand() {
+function taoGoiLenhUno() {
   return {
-    p: state.power ? 1 : 0,
-    t: toAsciiUpper(state.displayText, 100),
-    e: mapEffectToFirmware(state.effect),
-    s: clampInt(state.speed, 1, 100, 55),
-    b: clampInt(state.brightness, 0, 15, 8),
+    p: trangThai.power ? 1 : 0,
+    t: chuyenChuKhongDau(trangThai.displayText, 100),
+    e: chuyenMaHieuUngUno(trangThai.effect),
+    s: gioiHanSoNguyen(trangThai.speed, 1, 100, 55),
+    b: gioiHanSoNguyen(trangThai.brightness, 0, 15, 8),
   };
 }
 
-/** Phat lenh hien thi xuong MQTT topic command */
-function publishCommandToEsp32() {
-  const cmd = buildFirmwareCommand();
-  lastCommand = cmd;
-  const payload = JSON.stringify(cmd);
+function guiLenhXuongEsp32() {
+  const goiLenh = taoGoiLenhUno();
+  lenhCuoiCung = goiLenh;
+  if (khachMqtt.connected) khachMqtt.publish(CHU_DE_MQTT.lenh, JSON.stringify(goiLenh));
+  return goiLenh;
+}
 
-  if (mqttClient.connected) {
-    mqttClient.publish(TOPICS.command, payload);
-    console.log(`[MQTT -> ESP32] ${payload}`);
-  } else {
-    console.warn('[MQTT] Broker chua ket noi, luu tam lenh:', payload);
+function layTrangThaiDayDu() {
+  return {
+    mode: trangThai.mode,
+    power: trangThai.power,
+    text: trangThai.text,
+    displayText: trangThai.displayText,
+    effect: trangThai.effect,
+    speed: trangThai.speed,
+    brightness: trangThai.brightness,
+    device: thietBi,
+    sensor: camBien,
+    gold: giaVang,
+    logs: danhSachLichSu,
+    lastCommand: lenhCuoiCung || taoGoiLenhUno(),
+  };
+}
+
+function phatTrangThaiChoWeb() {
+  kenhSocket.emit('state', layTrangThaiDayDu());
+}
+
+async function layGiaVangSjc(capNhatNeuDangHienThi = true) {
+  for (const duongDan of DANH_SACH_NGUON_VANG) {
+    try {
+      const phanHoi = await fetch(duongDan, {
+        signal: AbortSignal.timeout(7000),
+        headers: { Accept: 'application/json', 'User-Agent': 'QuangBaoLED/1.0' },
+      });
+      if (!phanHoi.ok) throw new Error(`HTTP ${phanHoi.status}`);
+      const duLieu = await phanHoi.json();
+      if (duLieu?.success && Number(duLieu.buy) > 0 && Number(duLieu.sell) > 0) {
+        const giaMua = Number(duLieu.buy);
+        const giaBan = Number(duLieu.sell);
+        const thuongHieu = duLieu.name || 'SJC 9999';
+        const tenNgan = /DOJI/i.test(thuongHieu) ? 'DOJI' : 'SJC';
+        giaVang = {
+          brand: thuongHieu,
+          buy: giaMua,
+          sell: giaBan,
+          displayText: `${tenNgan} ${(giaMua >= 1e6 ? giaMua / 1e6 : giaMua).toFixed(1)}/${(giaBan >= 1e6 ? giaBan / 1e6 : giaBan).toFixed(1)}TR`,
+          source: `vang.today (${thuongHieu})`,
+          stale: false,
+          updatedAt: layGioVietNam(),
+        };
+        if (capNhatNeuDangHienThi && trangThai.mode === 'gold') {
+          const chuoiMoi = taoChuoiHienThi('gold');
+          if (chuoiMoi !== trangThai.displayText) {
+            trangThai.displayText = chuoiMoi;
+            guiLenhXuongEsp32();
+            luuThemLichSu('AUTO', `Cập nhật giá vàng (${giaVang.displayText})`);
+          }
+        }
+        phatTrangThaiChoWeb();
+        return { ok: true, gold: giaVang };
+      }
+    } catch {}
   }
-  return cmd;
-}
-
-/** Tao ban tom tat trang thai day du gui len trinh duyet */
-function getFullState() {
-  return {
-    mode: state.mode,
-    power: state.power,
-    text: state.text,
-    displayText: state.displayText,
-    effect: state.effect,
-    speed: state.speed,
-    brightness: state.brightness,
-    device,
-    sensor,
-    gold,
-    logs: historyLogs,
-    lastCommand: lastCommand || buildFirmwareCommand(),
+  giaVang = {
+    ...giaVang,
+    stale: true,
+    source: giaVang.source.includes('Dự phòng') ? giaVang.source : `${giaVang.source} (Dự phòng)`,
+    updatedAt: giaVang.updatedAt || layGioVietNam(),
   };
+  phatTrangThaiChoWeb();
+  return { ok: false, gold: giaVang };
 }
 
-/** Phat trang thai moi nhat qua Socket.IO cho tat ca trinh duyet */
-function broadcastState() {
-  io.emit('state', getFullState());
-}
+function capNhatHienThi(duLieuVao = {}, nguon = 'WEB', ghiChu = '') {
+  const cheDoVao = String(duLieuVao.mode || '').toLowerCase();
+  const hieuUngVao = String(duLieuVao.effect || '').toUpperCase();
+  trangThai.mode = CHE_DO_HOP_LE.includes(cheDoVao) ? cheDoVao : trangThai.mode;
+  trangThai.power = duLieuVao.power !== undefined ? (Number(duLieuVao.power) ? 1 : 0) : trangThai.power;
+  trangThai.text = duLieuVao.text !== undefined ? chuyenChuKhongDau(duLieuVao.text, 100) || 'XIN CHAO' : trangThai.text;
+  trangThai.effect = HIEU_UNG_HOP_LE.includes(hieuUngVao) ? hieuUngVao : trangThai.effect;
+  trangThai.speed = duLieuVao.speed !== undefined ? gioiHanSoNguyen(duLieuVao.speed, 1, 100, trangThai.speed) : trangThai.speed;
+  trangThai.brightness = duLieuVao.brightness !== undefined ? gioiHanSoNguyen(duLieuVao.brightness, 0, 15, trangThai.brightness) : trangThai.brightness;
+  trangThai.displayText = taoChuoiHienThi(trangThai.mode, trangThai.text);
 
-/** Ham xu ly chung cho moi lenh thay doi hien thi (tu Web hoac Nut cung) */
-function applyDisplayUpdate(payload = {}, source = 'WEB', note = '') {
-  const nextMode = VALID_MODES.includes(String(payload.mode || '').toLowerCase())
-    ? String(payload.mode).toLowerCase()
-    : state.mode;
-
-  const nextPower = payload.power !== undefined ? (Number(payload.power) ? 1 : 0) : state.power;
-  const nextText = payload.text !== undefined ? toAsciiUpper(payload.text, 100) || 'XIN CHAO' : state.text;
-  const nextEffect = VALID_EFFECTS.includes(String(payload.effect || '').toUpperCase())
-    ? String(payload.effect).toUpperCase()
-    : state.effect;
-  const nextSpeed = payload.speed !== undefined ? clampInt(payload.speed, 1, 100, state.speed) : state.speed;
-  const nextBrightness =
-    payload.brightness !== undefined ? clampInt(payload.brightness, 0, 15, state.brightness) : state.brightness;
-
-  state.mode = nextMode;
-  state.power = nextPower;
-  state.text = nextText;
-  state.effect = nextEffect;
-  state.speed = nextSpeed;
-  state.brightness = nextBrightness;
-  state.displayText = buildDisplayText(nextMode, nextText);
-
-  const cmd = publishCommandToEsp32();
-  const log = addLog(
-    source,
-    note || (nextPower ? `Chế độ ${nextMode} (${nextEffect}, S:${nextSpeed}, B:${nextBrightness})` : 'Tắt màn hình LED')
+  const command = guiLenhXuongEsp32();
+  const log = luuThemLichSu(
+    nguon,
+    ghiChu || (trangThai.power ? `Chế độ ${trangThai.mode} (${trangThai.effect}, S:${trangThai.speed}, B:${trangThai.brightness})` : 'Tắt màn hình LED')
   );
-  broadcastState();
-
-  return { command: cmd, log, state: getFullState() };
+  phatTrangThaiChoWeb();
+  return { command, log, state: layTrangThaiDayDu() };
 }
 
-// ============================================================================
-// 6. XU LY SU KIEN MQTT TU ESP32-S3 (STATUS, SENSOR, BUTTON)
-// ============================================================================
-
-mqttClient.on('connect', () => {
-  console.log(`[MQTT] Da ket noi ${MQTT_BROKER_URL} (prefix: ${TOPIC_PREFIX})`);
-  device.mqttConnected = true;
-  mqttClient.subscribe([TOPICS.status, TOPICS.sensor, TOPICS.button]);
-  io.emit('device', device);
+khachMqtt.on('connect', () => {
+  thietBi.mqttConnected = true;
+  khachMqtt.subscribe([CHU_DE_MQTT.trangThai, CHU_DE_MQTT.camBien, CHU_DE_MQTT.nutBam]);
+  kenhSocket.emit('device', thietBi);
 });
 
-mqttClient.on('close', () => {
-  device.mqttConnected = false;
-  io.emit('device', device);
+khachMqtt.on('close', () => {
+  thietBi.mqttConnected = false;
+  kenhSocket.emit('device', thietBi);
 });
 
-mqttClient.on('error', (err) => {
-  console.error('[MQTT] Loi:', err.message);
-});
+khachMqtt.on('error', () => {});
 
-mqttClient.on('message', (topic, buf) => {
-  let data;
+khachMqtt.on('message', (chuDe, boDem) => {
+  let duLieu;
   try {
-    data = JSON.parse(buf.toString('utf8').trim());
+    duLieu = JSON.parse(boDem.toString('utf8').trim());
   } catch {
     return;
   }
 
-  // 6.1. Trang thai Online/Offline (LWT), heartbeat (hb) & dong bo lai khi ESP32 vua bat
-  if (topic === TOPICS.status) {
-    const wasOnline = device.online;
-    if (data.online === false) {
-      device.online = false;
-      device.offlineReason = 'ESP32 mất kết nối (LWT)';
-      io.emit('device', device);
-      broadcastState();
-    } else if (data.online === true) {
-      device.online = true;
-      device.lastSeenAt = Date.now();
-      device.offlineReason = null;
-
-      if (!data.ack && !data.hb) {
-        console.log('[SYNC] ESP32 vua online -> gui lai trang thai LED');
-        publishCommandToEsp32();
-      }
-
-      io.emit('device', device);
-      // Chi broadcastState khi chuyen tu Offline -> Online hoac co lenh dong bo, tranh reset form tren Web moi 15s
-      if (!wasOnline || (!data.ack && !data.hb)) {
-        broadcastState();
-      }
+  if (chuDe === CHU_DE_MQTT.trangThai) {
+    const truocDoOnline = thietBi.online;
+    if (duLieu.online === false) {
+      thietBi.online = false;
+      thietBi.offlineReason = 'ESP32 mất kết nối (LWT)';
+      kenhSocket.emit('device', thietBi);
+      phatTrangThaiChoWeb();
+    } else if (duLieu.online === true) {
+      thietBi.online = true;
+      thietBi.lastSeenAt = Date.now();
+      thietBi.offlineReason = null;
+      if (!duLieu.ack && !duLieu.hb) guiLenhXuongEsp32();
+      kenhSocket.emit('device', thietBi);
+      if (!truocDoOnline || (!duLieu.ack && !duLieu.hb)) phatTrangThaiChoWeb();
     }
     return;
   }
 
-  // 6.2. Du lieu cam bien DHT11 -> cap nhat Web va tu day xuong ESP32 khi o mode temp/hum
-  if (topic === TOPICS.sensor) {
-    const temp = Number(data.temp);
-    const hum = Number(data.hum);
-    if (!Number.isFinite(temp) || !Number.isFinite(hum)) return;
-
-    sensor.temp = Math.round(temp * 10) / 10;
-    sensor.hum = Math.round(hum * 10) / 10;
-    sensor.updatedAt = getVietnamTimeString();
-
-    device.online = true;
-    device.lastSeenAt = Date.now();
-    device.lastSensorAt = Date.now();
-    device.offlineReason = null;
-
-    io.emit('sensor', sensor);
-    io.emit('device', device);
-
-    if (state.mode === 'temp' || state.mode === 'hum') {
-      const nextText = buildDisplayText(state.mode);
-      const changed = nextText !== state.displayText;
-      state.displayText = nextText;
-      publishCommandToEsp32();
-      if (changed) {
-        addLog('AUTO', `DHT11 cập nhật ${state.mode === 'temp' ? `${sensor.temp}°C` : `${sensor.hum}%`}`);
-      }
-      broadcastState();
+  if (chuDe === CHU_DE_MQTT.camBien) {
+    const nhietDo = Number(duLieu.temp);
+    const doAm = Number(duLieu.hum);
+    if (!Number.isFinite(nhietDo) || !Number.isFinite(doAm)) return;
+    camBien.temp = Math.round(nhietDo * 10) / 10;
+    camBien.hum = Math.round(doAm * 10) / 10;
+    camBien.updatedAt = layGioVietNam();
+    thietBi.online = true;
+    thietBi.lastSeenAt = Date.now();
+    thietBi.lastSensorAt = Date.now();
+    thietBi.offlineReason = null;
+    kenhSocket.emit('sensor', camBien);
+    kenhSocket.emit('device', thietBi);
+    if (trangThai.mode === 'temp' || trangThai.mode === 'hum') {
+      const chuoiMoi = taoChuoiHienThi(trangThai.mode);
+      const daDoi = chuoiMoi !== trangThai.displayText;
+      trangThai.displayText = chuoiMoi;
+      guiLenhXuongEsp32();
+      if (daDoi) luuThemLichSu('AUTO', `DHT11 cập nhật ${trangThai.mode === 'temp' ? `${camBien.temp}°C` : `${camBien.hum}%`}`);
+      phatTrangThaiChoWeb();
     }
     return;
   }
 
-  // 6.3. Su kien nut nhan cung D5 / D6 tren mach Arduino
-  if (topic === TOPICS.button) {
-    const action = String(data.action || '').toUpperCase();
-    device.online = true;
-    device.lastSeenAt = Date.now();
-
-    if (action === 'TOGGLE_MODE') {
-      const nextMode = VALID_MODES[(VALID_MODES.indexOf(state.mode) + 1) % VALID_MODES.length];
-      applyDisplayUpdate({ mode: nextMode, power: 1 }, 'HARDWARE_BUTTON', `Nút D5 -> chế độ ${nextMode}`);
-    } else if (action === 'NEXT_SCENARIO') {
-      state.scenarioIndex = (state.scenarioIndex + 1) % QUICK_SCENARIOS.length;
-      applyDisplayUpdate(
-        { mode: 'custom', text: QUICK_SCENARIOS[state.scenarioIndex], power: 1 },
+  if (chuDe === CHU_DE_MQTT.nutBam) {
+    const hanhDong = String(duLieu.action || '').toUpperCase();
+    thietBi.online = true;
+    thietBi.lastSeenAt = Date.now();
+    if (hanhDong === 'TOGGLE_MODE') {
+      const cheDoKe = CHE_DO_HOP_LE[(CHE_DO_HOP_LE.indexOf(trangThai.mode) + 1) % CHE_DO_HOP_LE.length];
+      capNhatHienThi({ mode: cheDoKe, power: 1 }, 'HARDWARE_BUTTON', `Nút D5 -> chế độ ${cheDoKe}`);
+    } else if (hanhDong === 'NEXT_SCENARIO') {
+      trangThai.viTriKichBan = (trangThai.viTriKichBan + 1) % KICH_BAN_NHANH.length;
+      capNhatHienThi(
+        { mode: 'custom', text: KICH_BAN_NHANH[trangThai.viTriKichBan], power: 1 },
         'HARDWARE_BUTTON',
-        `Nút D6 -> kịch bản #${state.scenarioIndex + 1}`
+        `Nút D6 -> kịch bản #${trangThai.viTriKichBan + 1}`
       );
-    } else if (action === 'TOGGLE_POWER') {
-      const nextPower = state.power ? 0 : 1;
-      applyDisplayUpdate(
-        { power: nextPower },
-        'HARDWARE_BUTTON',
-        nextPower ? 'Nút D6 (giữ) -> Bật LED' : 'Nút D6 (giữ) -> Tắt LED'
-      );
+    } else if (hanhDong === 'TOGGLE_POWER') {
+      const nguonMoi = trangThai.power ? 0 : 1;
+      capNhatHienThi({ power: nguonMoi }, 'HARDWARE_BUTTON', nguonMoi ? 'Nút D6 (giữ) -> Bật LED' : 'Nút D6 (giữ) -> Tắt LED');
     }
   }
 });
 
-// Watchdog kiem tra moi 5 giay: qua 35 giay khong co heartbeat/cam bien -> danh dau Offline
-setInterval(() => {
-  if (!device.online) return;
-  const lastRef = Math.max(device.lastSensorAt || 0, device.lastSeenAt || 0);
-  if (lastRef > 0 && Date.now() - lastRef > OFFLINE_TIMEOUT_MS) {
-    device.online = false;
-    device.offlineReason = 'Quá 35 giây không nhận được tín hiệu từ ESP32-S3';
-    io.emit('device', device);
-    broadcastState();
+function kiemTraMatKetNoi() {
+  if (!thietBi.online) return;
+  const mocCuoi = Math.max(thietBi.lastSensorAt || 0, thietBi.lastSeenAt || 0);
+  if (mocCuoi > 0 && Date.now() - mocCuoi > THOI_GIAN_MAT_KET_NOI_MS) {
+    thietBi.online = false;
+    thietBi.offlineReason = 'Quá 35 giây không nhận được tín hiệu từ ESP32-S3';
+    kenhSocket.emit('device', thietBi);
+    phatTrangThaiChoWeb();
   }
-}, 5000);
+}
 
-// ============================================================================
-// 7. REST API & SOCKET.IO CONNECTION
-// ============================================================================
+setInterval(kiemTraMatKetNoi, 5000);
 
-/** Kiem tra trang thai song cua server */
-app.get('/api/health', (req, res) => {
-  res.json({
-    ok: true,
-    time: getVietnamTimeString(),
-    mqttConnected: device.mqttConnected,
-    deviceOnline: device.online,
-    mode: state.mode,
-    power: state.power,
-  });
+ungDung.get('/api/health', (yeuCau, phanHoi) => {
+  phanHoi.json({ ok: true, time: layGioVietNam(), mqttConnected: thietBi.mqttConnected, deviceOnline: thietBi.online, mode: trangThai.mode, power: trangThai.power });
+});
+ungDung.get('/api/state', (yeuCau, phanHoi) => phanHoi.json(layTrangThaiDayDu()));
+ungDung.post('/api/display', (yeuCau, phanHoi) => phanHoi.json({ ok: true, ...capNhatHienThi(yeuCau.body || {}, 'WEB') }));
+ungDung.post('/api/gold/refresh', async (yeuCau, phanHoi) => phanHoi.json(await layGiaVangSjc(true)));
+ungDung.get('/api/logs', (yeuCau, phanHoi) => phanHoi.json({ items: danhSachLichSu, total: danhSachLichSu.length }));
+ungDung.get('*', (yeuCau, phanHoi, tiepTheo) => {
+  if (yeuCau.path.startsWith('/api') || yeuCau.path.startsWith('/socket.io')) return tiepTheo();
+  phanHoi.sendFile(path.join(__dirname, 'public', 'index.html'));
 });
 
-/** Lay toan bo trang thai hien tai (gom cam bien, gia vang, 20 log gan nhat) */
-app.get('/api/state', (req, res) => {
-  res.json(getFullState());
-});
+kenhSocket.on('connection', (ketNoi) => ketNoi.emit('state', layTrangThaiDayDu()));
 
-/** API dieu khien chinh: mode (custom|temp|hum|gold), text, speed, brightness, effect, power */
-app.post('/api/display', (req, res) => {
-  const result = applyDisplayUpdate(req.body || {}, 'WEB');
-  res.json({ ok: true, ...result });
-});
+napLichSuTuTep();
+trangThai.displayText = taoChuoiHienThi(trangThai.mode, trangThai.text);
 
-/** Cap nhat gia vang SJC thu cong */
-app.post('/api/gold/refresh', async (req, res) => {
-  const result = await refreshGoldPrice(true);
-  res.json(result);
-});
-
-/** Lay danh sach 20 lenh gan nhat */
-app.get('/api/logs', (req, res) => {
-  res.json({ items: historyLogs, total: historyLogs.length });
-});
-
-/** Fallback cho trinh duyet -> luon tra ve public/index.html */
-app.get('*', (req, res, next) => {
-  if (req.path.startsWith('/api') || req.path.startsWith('/socket.io')) return next();
-  res.sendFile(path.join(__dirname, 'public', 'index.html'));
-});
-
-io.on('connection', (socket) => {
-  console.log(`[WS] Trinh duyet ket noi: ${socket.id}`);
-  socket.emit('state', getFullState());
-});
-
-// ============================================================================
-// 8. KHOI DONG SERVER
-// ============================================================================
-
-loadHistory();
-state.displayText = buildDisplayText(state.mode, state.text);
-
-server.listen(PORT, HOST, () => {
-  console.log('=======================================================');
-  console.log(`  SERVER QUANG BAO LED 8x32 CHAY TAI http://localhost:${PORT}`);
-  console.log(`  MQTT Broker : ${MQTT_BROKER_URL}`);
-  console.log(`  Topic Prefix: ${TOPIC_PREFIX}`);
-  console.log('=======================================================');
-
-  // Lay gia vang ngay khi khoi dong va lap lai moi 15 phut
-  refreshGoldPrice(true);
-  setInterval(() => refreshGoldPrice(true), GOLD_REFRESH_MS);
+mayChuHttp.listen(CONG_CHAY, DIA_CHI_LANG_NGHE, () => {
+  console.log(`Server chay tai http://localhost:${CONG_CHAY} | MQTT: ${TIEN_TO_TOPIC}`);
+  layGiaVangSjc(true);
+  setInterval(() => layGiaVangSjc(true), CHU_KY_GIA_VANG_MS);
 });

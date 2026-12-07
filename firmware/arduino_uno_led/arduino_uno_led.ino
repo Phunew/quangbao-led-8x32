@@ -1,439 +1,267 @@
-/*
- * ============================================================================
- * HE THONG HIEN THI MA TRAN DEN QUANG BAO 8x32 - ARDUINO UNO FIRMWARE
- * ============================================================================
- * Phan cung:
- *   - LED MAX7219 4-in-1 (FC16_HW, MAX_DEVICES = 4):
- *       DIN = D8, CS/LOAD = D9, CLK = D10 (Software SPI qua MD_Parola)
- *   - Cam bien DHT11: DATA = D2
- *   - UART SoftwareSerial sang ESP32-S3: RX = D4, TX = D3 (9600 bps)
- *       LUU Y: D3 (TX 5V) -> ESP32 GPIO8 phai qua cau phan ap 1k/2k!
- *   - Nut bam (INPUT_PULLUP, chong doi 200ms):
- *       D5: TOGGLE_MODE (chuyen Manual / Auto)
- *       D6: Bam ngan -> NEXT_SCENARIO; Giu >= 1.5s -> TOGGLE_POWER
- *
- * Giao thuc UART (JSON 1 dong, ket thuc '\n'):
- *   Nhan: {"p":1,"t":"XIN CHAO","e":"SL","s":50,"b":8}
- *   Gui : {"type":"sensor","temp":28.5,"hum":65.0}
- *         {"type":"button","action":"TOGGLE_MODE"}
- * ============================================================================
- */
-
 #include <MD_Parola.h>
 #include <MD_MAX72XX.h>
 #include <DHT.h>
 #include <SoftwareSerial.h>
 
-// --- Cau hinh phan cung ---
-#define HARDWARE_TYPE MD_MAX72XX::FC16_HW
-#define MAX_DEVICES   4
-#define DATA_PIN      8   // DIN
-#define CS_PIN        9   // CS / LOAD
-#define CLK_PIN       10  // CLK
+#define LOAI_PHAN_CUNG MD_MAX72XX::FC16_HW
+#define SO_MODULE_LED 4
+#define CHAN_DIN 8
+#define CHAN_CS 9
+#define CHAN_CLK 10
+#define CHAN_DHT 2
+#define LOAI_DHT DHT11
+#define CHAN_UART_RX 4
+#define CHAN_UART_TX 3
+#define TOC_DO_UART 9600
+#define CHAN_NUT_CHE_DO 5
+#define CHAN_NUT_CHUC_NANG 6
+#define CHONG_DOI_MS 200UL
+#define GIU_NUT_MS 1500UL
+#define CHU_KY_CAM_BIEN_MS 5000UL
+#define KICH_THUOC_DEM_UART 200
+#define DO_DAI_CHU_TOI_DA 100
 
-#define DHT_PIN       2
-#define DHT_TYPE      DHT11
+MD_Parola manHinhLed(LOAI_PHAN_CUNG, CHAN_DIN, CHAN_CLK, CHAN_CS, SO_MODULE_LED);
+DHT camBienDht(CHAN_DHT, LOAI_DHT);
+SoftwareSerial congEsp32(CHAN_UART_RX, CHAN_UART_TX);
 
-#define UART_RX_PIN   4   // Noi voi ESP32 TX (GPIO9)
-#define UART_TX_PIN   3   // Qua cau phan ap 1k/2k -> ESP32 RX (GPIO8)
-#define UART_BAUD     9600
+char noiDungHienThi[DO_DAI_CHU_TOI_DA + 1] = "CHO KET NOI...";
+char hieuUngHienTai[3] = "SL";
+bool nguonLed = true;
+uint8_t tocDoChay = 50;
+uint8_t doSangLed = 6;
 
-#define BTN_MODE_PIN  5   // TOGGLE_MODE
-#define BTN_ACT_PIN   6   // Bam ngan: NEXT_SCENARIO, Giu >= 1.5s: TOGGLE_POWER
+char boDemNhan[KICH_THUOC_DEM_UART];
+uint8_t viTriNhan = 0;
+bool biTranBoDem = false;
+unsigned long mocDocCamBienMs = 0;
 
-// --- Hang so thoi gian & bo dem (toi uu cho 2KB RAM Uno) ---
-#define DEBOUNCE_MS       200UL
-#define LONG_PRESS_MS     1500UL
-#define SENSOR_PERIOD_MS  5000UL
-#define RX_BUF_SIZE       200
-#define MAX_TEXT_LEN      100
+bool nutCheDoTruoc = HIGH, nutCheDoOnDinh = HIGH;
+unsigned long mocDoiCheDoMs = 0, mocBamCheDoMs = 0;
+bool nutChucNangTruoc = HIGH, nutChucNangOnDinh = HIGH, daKichHoatGiuNut = false;
+unsigned long mocDoiChucNangMs = 0, mocBatDauGiuMs = 0, mocBamChucNangMs = 0;
 
-// Khoi tao doi tuong phan cung
-MD_Parola P = MD_Parola(HARDWARE_TYPE, DATA_PIN, CLK_PIN, CS_PIN, MAX_DEVICES);
-DHT dht(DHT_PIN, DHT_TYPE);
-SoftwareSerial espSerial(UART_RX_PIN, UART_TX_PIN);
+struct CauHinhHieuUng {
+  const char* ma;
+  textPosition_t canLe;
+  textEffect_t hieuUngVao;
+  textEffect_t hieuUngRa;
+  uint16_t thoiGianDungMs;
+};
 
-// --- Trang thai hien thi hien tai ---
-char displayText[MAX_TEXT_LEN + 1] = "CHO KET NOI...";
-char currentEffect[3] = "SL";
-bool isPowered = true;
-uint8_t currentSpeed = 50;      // 1..100
-uint8_t currentBrightness = 6;  // 0..15
+const CauHinhHieuUng BANG_HIEU_UNG[] = {
+  {"SL", PA_LEFT, PA_SCROLL_LEFT, PA_SCROLL_LEFT, 0},
+  {"SR", PA_RIGHT, PA_SCROLL_RIGHT, PA_SCROLL_RIGHT, 0},
+  {"ST", PA_CENTER, PA_PRINT, PA_NO_EFFECT, 0},
+  {"FD", PA_CENTER, PA_FADE, PA_FADE, 1500},
+  {"WP", PA_CENTER, PA_WIPE, PA_WIPE, 1500},
+  {"OP", PA_CENTER, PA_OPENING, PA_CLOSING, 1500}
+};
 
-// --- Bo dem nhan UART ---
-char rxBuf[RX_BUF_SIZE];
-uint8_t rxIdx = 0;
-bool rxOverflow = false;
-
-// --- Bien thoi gian (khong dung delay trong loop) ---
-unsigned long lastSensorMs = 0;
-
-// --- Trang thai nut bam D5 (TOGGLE_MODE) ---
-bool btnModeLastRaw = HIGH;
-bool btnModeStable = HIGH;
-unsigned long btnModeChangeMs = 0;
-unsigned long btnModeLastTriggerMs = 0;
-
-// --- Trang thai nut bam D6 (NEXT_SCENARIO / TOGGLE_POWER) ---
-bool btnActLastRaw = HIGH;
-bool btnActStable = HIGH;
-unsigned long btnActChangeMs = 0;
-unsigned long btnActPressStartMs = 0;
-unsigned long btnActLastTriggerMs = 0;
-bool btnActLongTriggered = false;
-
-// ============================================================================
-// HAM HO TRO PARSE JSON GIAN LUOC (KHONG DUNG ArduinoJson DE TIET KIEM RAM)
-// ============================================================================
-
-// Tim vi tri sau dau ':' cua key dang "key":
-const char* findJsonKey(const char* json, const char* key) {
-  size_t keyLen = strlen(key);
-  const char* p = json;
-  while (*p) {
-    if (*p == '"') {
-      p++;
-      if (strncmp(p, key, keyLen) == 0 && p[keyLen] == '"') {
-        const char* afterKey = p + keyLen + 1;
-        while (*afterKey == ' ' || *afterKey == '\t') afterKey++;
-        if (*afterKey == ':') {
-          afterKey++;
-          while (*afterKey == ' ' || *afterKey == '\t') afterKey++;
-          return afterKey;
+const char* timKhoaJson(const char* chuoiJson, const char* tenKhoa) {
+  size_t doDaiKhoa = strlen(tenKhoa);
+  const char* conTro = chuoiJson;
+  while (*conTro) {
+    if (*conTro == '"') {
+      conTro++;
+      if (strncmp(conTro, tenKhoa, doDaiKhoa) == 0 && conTro[doDaiKhoa] == '"') {
+        const char* sauKhoa = conTro + doDaiKhoa + 1;
+        while (*sauKhoa == ' ' || *sauKhoa == '\t') sauKhoa++;
+        if (*sauKhoa == ':') {
+          sauKhoa++;
+          while (*sauKhoa == ' ' || *sauKhoa == '\t') sauKhoa++;
+          return sauKhoa;
         }
       }
-      // Bo qua het chuoi trong ngoac kep (ho tro escape)
-      while (*p && *p != '"') {
-        if (*p == '\\' && *(p + 1)) p++;
-        p++;
+      while (*conTro && *conTro != '"') {
+        if (*conTro == '\\' && *(conTro + 1)) conTro++;
+        conTro++;
       }
-      if (*p == '"') p++;
-    } else {
-      p++;
-    }
+      if (*conTro == '"') conTro++;
+    } else conTro++;
   }
   return NULL;
 }
 
-bool parseJsonInt(const char* json, const char* key, int &outVal) {
-  const char* valPtr = findJsonKey(json, key);
-  if (!valPtr) return false;
-  if (*valPtr == 't' || *valPtr == 'T') {
-    outVal = 1;
-    return true;
-  }
-  if (*valPtr == 'f' || *valPtr == 'F') {
-    outVal = 0;
-    return true;
-  }
-  if (*valPtr != '-' && (*valPtr < '0' || *valPtr > '9')) return false;
-  outVal = atoi(valPtr);
+bool docSoNguyenJson(const char* chuoiJson, const char* tenKhoa, int& giaTriRa) {
+  const char* giaTri = timKhoaJson(chuoiJson, tenKhoa);
+  if (!giaTri) return false;
+  if (*giaTri == 't' || *giaTri == 'T') { giaTriRa = 1; return true; }
+  if (*giaTri == 'f' || *giaTri == 'F') { giaTriRa = 0; return true; }
+  if (*giaTri != '-' && (*giaTri < '0' || *giaTri > '9')) return false;
+  giaTriRa = atoi(giaTri);
   return true;
 }
 
-bool parseJsonString(const char* json, const char* key, char* outBuf, size_t maxLen) {
-  const char* valPtr = findJsonKey(json, key);
-  if (!valPtr || *valPtr != '"') return false;
-  valPtr++; // Bo qua dau '"' mo
-  size_t idx = 0;
-  while (*valPtr && *valPtr != '"') {
-    char c = *valPtr;
-    if (c == '\\' && *(valPtr + 1)) {
-      valPtr++;
-      c = *valPtr;
-    }
-    // Chi nhan ky tu ASCII in duoc (32..126)
-    if (idx < maxLen && c >= 32 && c <= 126) {
-      outBuf[idx++] = c;
-    }
-    valPtr++;
+bool docChuoiJson(const char* chuoiJson, const char* tenKhoa, char* boDemRa, size_t doDaiToiDa) {
+  const char* giaTri = timKhoaJson(chuoiJson, tenKhoa);
+  if (!giaTri || *giaTri != '"') return false;
+  giaTri++;
+  size_t viTri = 0;
+  while (*giaTri && *giaTri != '"') {
+    char kyTu = *giaTri;
+    if (kyTu == '\\' && *(giaTri + 1)) { giaTri++; kyTu = *giaTri; }
+    if (viTri < doDaiToiDa && kyTu >= 32 && kyTu <= 126) boDemRa[viTri++] = kyTu;
+    giaTri++;
   }
-  outBuf[idx] = '\0';
+  boDemRa[viTri] = '\0';
   return true;
 }
 
-// ============================================================================
-// CAP NHAT HIEN THI LED MAX7219
-// ============================================================================
-
-uint16_t speedToParolaDelay(uint8_t s) {
-  if (s < 1) s = 1;
-  if (s > 100) s = 100;
-  return (uint16_t)map(s, 1, 100, 200, 15);
+uint16_t tinhDoTreHieuUng(uint8_t tocDo) {
+  return (uint16_t)map(constrain(tocDo, 1, 100), 1, 100, 200, 15);
 }
 
-void applyDisplay() {
-  P.setIntensity(currentBrightness);
-
-  if (!isPowered) {
-    P.displayClear();
-    P.displayShutdown(true);
+void capNhatManHinhLed() {
+  manHinhLed.setIntensity(doSangLed);
+  if (!nguonLed) {
+    manHinhLed.displayClear();
+    manHinhLed.displayShutdown(true);
     return;
   }
-
-  P.displayShutdown(false);
-  uint16_t speedMs = speedToParolaDelay(currentSpeed);
-  P.setSpeed(speedMs);
-
-  textPosition_t align = PA_CENTER;
-  textEffect_t effectIn = PA_SCROLL_LEFT;
-  textEffect_t effectOut = PA_SCROLL_LEFT;
-  uint16_t pauseMs = 0;
-
-  if (strcmp(currentEffect, "SL") == 0) {
-    align = PA_LEFT;
-    effectIn = PA_SCROLL_LEFT;
-    effectOut = PA_SCROLL_LEFT;
-    pauseMs = 0;
-  } else if (strcmp(currentEffect, "SR") == 0) {
-    align = PA_RIGHT;
-    effectIn = PA_SCROLL_RIGHT;
-    effectOut = PA_SCROLL_RIGHT;
-    pauseMs = 0;
-  } else if (strcmp(currentEffect, "ST") == 0) {
-    align = PA_CENTER;
-    effectIn = PA_PRINT;
-    effectOut = PA_NO_EFFECT;
-    pauseMs = 0;
-  } else if (strcmp(currentEffect, "FD") == 0) {
-    align = PA_CENTER;
-    effectIn = PA_FADE;
-    effectOut = PA_FADE;
-    pauseMs = 1500;
-  } else if (strcmp(currentEffect, "WP") == 0) {
-    align = PA_CENTER;
-    effectIn = PA_WIPE;
-    effectOut = PA_WIPE;
-    pauseMs = 1500;
-  } else if (strcmp(currentEffect, "OP") == 0) {
-    align = PA_CENTER;
-    effectIn = PA_OPENING;
-    effectOut = PA_CLOSING;
-    pauseMs = 1500;
-  } else {
-    // Mac dinh quay ve SL neu hieu ung la
-    strcpy(currentEffect, "SL");
-    align = PA_LEFT;
-    effectIn = PA_SCROLL_LEFT;
-    effectOut = PA_SCROLL_LEFT;
-    pauseMs = 0;
-  }
-
-  P.displayText(displayText, align, speedMs, pauseMs, effectIn, effectOut);
-  P.displayReset();
-}
-
-void processCommandLine(const char* rawLine) {
-  if (!rawLine) return;
-  // Bo qua ky tu nhieu dau dong (neu co) va bat dau tu dau '{'
-  const char* line = strchr(rawLine, '{');
-  if (!line) return;
-
-  Serial.print(F("[UNO] RX: "));
-  Serial.println(line);
-
-  bool needReapply = false;
-  bool brightnessOnly = false;
-  int intVal = 0;
-  char strBuf[MAX_TEXT_LEN + 1];
-
-  if (parseJsonInt(line, "p", intVal)) {
-    bool newPower = (intVal != 0);
-    if (newPower != isPowered) {
-      isPowered = newPower;
-      needReapply = true;
+  manHinhLed.displayShutdown(false);
+  uint16_t doTreMs = tinhDoTreHieuUng(tocDoChay);
+  manHinhLed.setSpeed(doTreMs);
+  const CauHinhHieuUng* cauHinh = &BANG_HIEU_UNG[0];
+  bool daKhop = false;
+  for (uint8_t i = 0; i < sizeof(BANG_HIEU_UNG) / sizeof(BANG_HIEU_UNG[0]); i++) {
+    if (strcmp(hieuUngHienTai, BANG_HIEU_UNG[i].ma) == 0) {
+      cauHinh = &BANG_HIEU_UNG[i];
+      daKhop = true;
+      break;
     }
   }
-
-  if (parseJsonString(line, "t", strBuf, MAX_TEXT_LEN)) {
-    strncpy(displayText, strBuf, MAX_TEXT_LEN);
-    displayText[MAX_TEXT_LEN] = '\0';
-    needReapply = true;
-  }
-
-  if (parseJsonString(line, "e", strBuf, 2)) {
-    // Ho tro ca ma PR->ST va BL->FD de tuong thich truc tiep
-    if (strcmp(strBuf, "PR") == 0) strcpy(strBuf, "ST");
-    else if (strcmp(strBuf, "BL") == 0) strcpy(strBuf, "FD");
-
-    if (strcmp(strBuf, "SL") == 0 || strcmp(strBuf, "SR") == 0 ||
-        strcmp(strBuf, "ST") == 0 || strcmp(strBuf, "FD") == 0 ||
-        strcmp(strBuf, "WP") == 0 || strcmp(strBuf, "OP") == 0) {
-      strcpy(currentEffect, strBuf);
-      needReapply = true;
-    }
-  }
-
-  if (parseJsonInt(line, "s", intVal)) {
-    if (intVal < 1) intVal = 1;
-    if (intVal > 100) intVal = 100;
-    currentSpeed = (uint8_t)intVal;
-    P.setSpeed(speedToParolaDelay(currentSpeed));
-    needReapply = true;
-  }
-
-  if (parseJsonInt(line, "b", intVal)) {
-    if (intVal < 0) intVal = 0;
-    if (intVal > 15) intVal = 15;
-    currentBrightness = (uint8_t)intVal;
-    P.setIntensity(currentBrightness);
-    brightnessOnly = true;
-  }
-
-  if (needReapply) {
-    applyDisplay();
-  } else if (brightnessOnly && isPowered) {
-    P.setIntensity(currentBrightness);
-  }
+  if (!daKhop) strcpy(hieuUngHienTai, "SL");
+  manHinhLed.displayText(noiDungHienThi, cauHinh->canLe, doTreMs, cauHinh->thoiGianDungMs, cauHinh->hieuUngVao, cauHinh->hieuUngRa);
+  manHinhLed.displayReset();
 }
 
-// ============================================================================
-// DOC UART LIEN TUC (TRANG TRAN BUFFER 64 BYTE CUA SoftwareSerial)
-// ============================================================================
+void xuLyDongLenh(const char* dongTho) {
+  if (!dongTho) return;
+  const char* dongJson = strchr(dongTho, '{');
+  if (!dongJson) return;
+  bool canVeLai = false, chiDoiDoSang = false;
+  int giaTriSo = 0;
+  char boDemChu[DO_DAI_CHU_TOI_DA + 1];
 
-void pollUart() {
-  while (espSerial.available() > 0) {
-    char c = (char)espSerial.read();
-    if (c == '\r') continue;
-
-    if (c == '\n') {
-      if (!rxOverflow && rxIdx > 0) {
-        rxBuf[rxIdx] = '\0';
-        processCommandLine(rxBuf);
+  if (docSoNguyenJson(dongJson, "p", giaTriSo) && ((giaTriSo != 0) != nguonLed)) {
+    nguonLed = (giaTriSo != 0);
+    canVeLai = true;
+  }
+  if (docChuoiJson(dongJson, "t", boDemChu, DO_DAI_CHU_TOI_DA)) {
+    strncpy(noiDungHienThi, boDemChu, DO_DAI_CHU_TOI_DA);
+    noiDungHienThi[DO_DAI_CHU_TOI_DA] = '\0';
+    canVeLai = true;
+  }
+  if (docChuoiJson(dongJson, "e", boDemChu, 2)) {
+    if (strcmp(boDemChu, "PR") == 0) strcpy(boDemChu, "ST");
+    else if (strcmp(boDemChu, "BL") == 0) strcpy(boDemChu, "FD");
+    for (uint8_t i = 0; i < sizeof(BANG_HIEU_UNG) / sizeof(BANG_HIEU_UNG[0]); i++) {
+      if (strcmp(boDemChu, BANG_HIEU_UNG[i].ma) == 0) {
+        strcpy(hieuUngHienTai, boDemChu);
+        canVeLai = true;
+        break;
       }
-      rxIdx = 0;
-      rxOverflow = false;
+    }
+  }
+  if (docSoNguyenJson(dongJson, "s", giaTriSo)) {
+    tocDoChay = (uint8_t)constrain(giaTriSo, 1, 100);
+    manHinhLed.setSpeed(tinhDoTreHieuUng(tocDoChay));
+    canVeLai = true;
+  }
+  if (docSoNguyenJson(dongJson, "b", giaTriSo)) {
+    doSangLed = (uint8_t)constrain(giaTriSo, 0, 15);
+    manHinhLed.setIntensity(doSangLed);
+    chiDoiDoSang = true;
+  }
+  if (canVeLai) capNhatManHinhLed();
+  else if (chiDoiDoSang && nguonLed) manHinhLed.setIntensity(doSangLed);
+}
+
+void docLienTucUart() {
+  while (congEsp32.available() > 0) {
+    char kyTu = (char)congEsp32.read();
+    if (kyTu == '\r') continue;
+    if (kyTu == '\n') {
+      if (!biTranBoDem && viTriNhan > 0) {
+        boDemNhan[viTriNhan] = '\0';
+        xuLyDongLenh(boDemNhan);
+      }
+      viTriNhan = 0;
+      biTranBoDem = false;
     } else {
-      // Chi bat dau ghi vao bo dem khi gap '{' de tranh nhieu khi ESP32 khoi dong
-      if (rxIdx == 0 && c != '{') {
-        continue;
-      }
-      if (rxIdx < RX_BUF_SIZE - 1) {
-        rxBuf[rxIdx++] = c;
-      } else {
-        rxOverflow = true;
-      }
+      if (viTriNhan == 0 && kyTu != '{') continue;
+      if (viTriNhan < KICH_THUOC_DEM_UART - 1) boDemNhan[viTriNhan++] = kyTu;
+      else biTranBoDem = true;
     }
   }
 }
 
-// ============================================================================
-// GUI DU LIEU NUT BAM & CAM BIEN LEN ESP32-S3
-// ============================================================================
-
-void sendButtonEvent(const __FlashStringHelper* action) {
-  espSerial.print(F("{\"type\":\"button\",\"action\":\""));
-  espSerial.print(action);
-  espSerial.println(F("\"}"));
+void guiSuKienNutBam(const __FlashStringHelper* hanhDong) {
+  congEsp32.print(F("{\"type\":\"button\",\"action\":\""));
+  congEsp32.print(hanhDong);
+  congEsp32.println(F("\"}"));
 }
 
-void pollButtons(unsigned long now) {
-  // --- Nut D5: TOGGLE_MODE ---
-  bool rawMode = digitalRead(BTN_MODE_PIN);
-  if (rawMode != btnModeLastRaw) {
-    btnModeLastRaw = rawMode;
-    btnModeChangeMs = now;
-  }
-  if ((now - btnModeChangeMs) >= 30UL && rawMode != btnModeStable) {
-    btnModeStable = rawMode;
-    if (btnModeStable == LOW && (now - btnModeLastTriggerMs) >= DEBOUNCE_MS) {
-      btnModeLastTriggerMs = now;
-      sendButtonEvent(F("TOGGLE_MODE"));
+void kiemTraNutBam(unsigned long hienTaiMs) {
+  bool trangThaiCheDo = digitalRead(CHAN_NUT_CHE_DO);
+  if (trangThaiCheDo != nutCheDoTruoc) { nutCheDoTruoc = trangThaiCheDo; mocDoiCheDoMs = hienTaiMs; }
+  if ((hienTaiMs - mocDoiCheDoMs) >= 30UL && trangThaiCheDo != nutCheDoOnDinh) {
+    nutCheDoOnDinh = trangThaiCheDo;
+    if (nutCheDoOnDinh == LOW && (hienTaiMs - mocBamCheDoMs) >= CHONG_DOI_MS) {
+      mocBamCheDoMs = hienTaiMs;
+      guiSuKienNutBam(F("TOGGLE_MODE"));
     }
   }
 
-  // --- Nut D6: Bam ngan -> NEXT_SCENARIO; Giu >= 1.5s -> TOGGLE_POWER ---
-  bool rawAct = digitalRead(BTN_ACT_PIN);
-  if (rawAct != btnActLastRaw) {
-    btnActLastRaw = rawAct;
-    btnActChangeMs = now;
-  }
-  if ((now - btnActChangeMs) >= 30UL && rawAct != btnActStable) {
-    btnActStable = rawAct;
-    if (btnActStable == LOW) {
-      // Bat dau nhan
-      btnActPressStartMs = now;
-      btnActLongTriggered = false;
-    } else {
-      // Tha nut -> neu chua kich hoat nhan giu thi gui bam ngan
-      if (!btnActLongTriggered && (now - btnActLastTriggerMs) >= DEBOUNCE_MS) {
-        btnActLastTriggerMs = now;
-        sendButtonEvent(F("NEXT_SCENARIO"));
-      }
+  bool trangThaiChucNang = digitalRead(CHAN_NUT_CHUC_NANG);
+  if (trangThaiChucNang != nutChucNangTruoc) { nutChucNangTruoc = trangThaiChucNang; mocDoiChucNangMs = hienTaiMs; }
+  if ((hienTaiMs - mocDoiChucNangMs) >= 30UL && trangThaiChucNang != nutChucNangOnDinh) {
+    nutChucNangOnDinh = trangThaiChucNang;
+    if (nutChucNangOnDinh == LOW) {
+      mocBatDauGiuMs = hienTaiMs;
+      daKichHoatGiuNut = false;
+    } else if (!daKichHoatGiuNut && (hienTaiMs - mocBamChucNangMs) >= CHONG_DOI_MS) {
+      mocBamChucNangMs = hienTaiMs;
+      guiSuKienNutBam(F("NEXT_SCENARIO"));
     }
   }
-
-  // Kiem tra giu nut >= 1.5 giay
-  if (btnActStable == LOW && !btnActLongTriggered && (now - btnActPressStartMs) >= LONG_PRESS_MS) {
-    btnActLongTriggered = true;
-    btnActLastTriggerMs = now;
-    sendButtonEvent(F("TOGGLE_POWER"));
+  if (nutChucNangOnDinh == LOW && !daKichHoatGiuNut && (hienTaiMs - mocBatDauGiuMs) >= GIU_NUT_MS) {
+    daKichHoatGiuNut = true;
+    mocBamChucNangMs = hienTaiMs;
+    guiSuKienNutBam(F("TOGGLE_POWER"));
   }
 }
 
-void pollSensor(unsigned long now) {
-  if ((now - lastSensorMs) < SENSOR_PERIOD_MS) return;
-  lastSensorMs = now;
-
-  float h = dht.readHumidity();
-  float t = dht.readTemperature();
-
-  if (isnan(h) || isnan(t)) {
-    Serial.println(F("[UNO] DHT11 doc loi (NaN)"));
-    return; // Bo qua neu doc loi
-  }
-
-  espSerial.print(F("{\"type\":\"sensor\",\"temp\":"));
-  espSerial.print(t, 1);
-  espSerial.print(F(",\"hum\":"));
-  espSerial.print(h, 1);
-  espSerial.println(F("}"));
-
-  Serial.print(F("[UNO] TX sensor T="));
-  Serial.print(t, 1);
-  Serial.print(F(" H="));
-  Serial.println(h, 1);
+void docCamBienDht(unsigned long hienTaiMs) {
+  if ((hienTaiMs - mocDocCamBienMs) < CHU_KY_CAM_BIEN_MS) return;
+  mocDocCamBienMs = hienTaiMs;
+  float doAm = camBienDht.readHumidity(), nhietDo = camBienDht.readTemperature();
+  if (isnan(doAm) || isnan(nhietDo)) return;
+  congEsp32.print(F("{\"type\":\"sensor\",\"temp\":"));
+  congEsp32.print(nhietDo, 1);
+  congEsp32.print(F(",\"hum\":"));
+  congEsp32.print(doAm, 1);
+  congEsp32.println(F("}"));
 }
-
-// ============================================================================
-// SETUP & LOOP
-// ============================================================================
 
 void setup() {
   Serial.begin(115200);
-  pinMode(BTN_MODE_PIN, INPUT_PULLUP);
-  pinMode(BTN_ACT_PIN, INPUT_PULLUP);
-
-  espSerial.begin(UART_BAUD);
-  dht.begin();
-
-  P.begin();
-  P.setIntensity(currentBrightness);
-  P.displayClear();
-  applyDisplay();
-
-  Serial.println(F("=== ARDUINO UNO LED 8x32 SAN SANG ==="));
+  pinMode(CHAN_NUT_CHE_DO, INPUT_PULLUP);
+  pinMode(CHAN_NUT_CHUC_NANG, INPUT_PULLUP);
+  congEsp32.begin(TOC_DO_UART);
+  camBienDht.begin();
+  manHinhLed.begin();
+  manHinhLed.setIntensity(doSangLed);
+  manHinhLed.displayClear();
+  capNhatManHinhLed();
 }
 
 void loop() {
-  // 1. Luon doc UART truoc de khong mat du lieu
-  pollUart();
-
-  // 2. Cap nhat hieu ung LED lien tuc (non-blocking)
-  if (isPowered) {
-    if (P.displayAnimate()) {
-      // Voi che do dung yen ST thi giu nguyen khung hinh, cac che do khac lap lai
-      if (strcmp(currentEffect, "ST") != 0) {
-        P.displayReset();
-      }
-    }
-  }
-
-  // 3. Doc lai UART ngay sau displayAnimate() de giu buffer 64 byte luon rong
-  pollUart();
-
-  // 4. Kiem tra nut bam & doc cam bien theo millis()
-  unsigned long now = millis();
-  pollButtons(now);
-  pollSensor(now);
+  docLienTucUart();
+  if (nguonLed && manHinhLed.displayAnimate() && strcmp(hieuUngHienTai, "ST") != 0) manHinhLed.displayReset();
+  docLienTucUart();
+  unsigned long hienTaiMs = millis();
+  kiemTraNutBam(hienTaiMs);
+  docCamBienDht(hienTaiMs);
 }

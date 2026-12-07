@@ -5,430 +5,160 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Hệ thống hiển thị ma trận đèn quang báo 8×32</title>
   <style>
-    :root {
-      --bg: #f4f7fb;
-      --surface: #ffffff;
-      --subtle: #f8fafc;
-      --border: #e2e8f0;
-      --text: #0f172a;
-      --muted: #64748b;
-      --primary: #2563eb;
-      --primary-hover: #1d4ed8;
-      --success: #059669;
-      --warning: #d97706;
-      --danger: #dc2626;
-      --radius: 12px;
-      --shadow: 0 1px 3px rgba(15, 23, 42, 0.06), 0 4px 12px rgba(15, 23, 42, 0.04);
-    }
-
+    :root { --bg: #f4f7fb; --surface: #fff; --subtle: #f8fafc; --border: #e2e8f0; --text: #0f172a; --muted: #64748b; --primary: #2563eb; --primary-hover: #1d4ed8; --success: #059669; --danger: #dc2626; --radius: 12px; --shadow: 0 1px 3px rgba(15, 23, 42, 0.06), 0 4px 12px rgba(15, 23, 42, 0.04); }
     * { box-sizing: border-box; }
-
-    body {
-      margin: 0;
-      font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
-      background: var(--bg);
-      color: var(--text);
-      line-height: 1.5;
-    }
-
+    body { margin: 0; font-family: 'Segoe UI', system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--text); line-height: 1.5; }
     code { font-family: Consolas, 'Courier New', monospace; }
-
-    .container {
-      max-width: 1120px;
-      margin: 0 auto;
-      padding: 18px 16px 36px;
-      display: flex;
-      flex-direction: column;
-      gap: 16px;
-    }
-
-    /* Header */
-    .header {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      flex-wrap: wrap;
-      gap: 12px;
-    }
+    .container { max-width: 1120px; margin: 0 auto; padding: 18px 16px 36px; display: flex; flex-direction: column; gap: 16px; }
+    .header { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; }
     .header h1 { margin: 0; font-size: 1.32rem; }
     .header p { margin: 2px 0 0; font-size: 0.84rem; color: var(--muted); }
-
-    .ws-pill {
-      display: inline-flex;
-      align-items: center;
-      gap: 7px;
-      padding: 6px 12px;
-      border-radius: 999px;
-      font-size: 0.82rem;
-      font-weight: 600;
-      border: 1px solid #fecaca;
-      background: #fef2f2;
-      color: #b91c1c;
-    }
-    .ws-pill.ok {
-      border-color: #a7f3d0;
-      background: #ecfdf5;
-      color: #047857;
-    }
+    .ws-pill { display: inline-flex; align-items: center; gap: 7px; padding: 6px 12px; border-radius: 999px; font-size: 0.82rem; font-weight: 600; border: 1px solid #fecaca; background: #fef2f2; color: #b91c1c; }
+    .ws-pill.ok { border-color: #a7f3d0; background: #ecfdf5; color: #047857; }
     .ws-dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
-
-    /* 4 the trang thai */
-    .status-grid {
-      display: grid;
-      grid-template-columns: repeat(4, minmax(0, 1fr));
-      gap: 12px;
-    }
-    .stat-card {
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: var(--radius);
-      padding: 13px 15px;
-      box-shadow: var(--shadow);
-    }
-    .stat-head {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      font-size: 0.78rem;
-      color: var(--muted);
-      font-weight: 600;
-    }
-    .stat-val {
-      display: block;
-      font-size: 1.15rem;
-      font-weight: 700;
-      margin-top: 4px;
-    }
-    .stat-sub {
-      display: block;
-      font-size: 0.75rem;
-      color: var(--muted);
-      margin-top: 2px;
-    }
+    .status-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+    .stat-card, .card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow); }
+    .stat-card { padding: 13px 15px; }
+    .card { padding: 16px 18px; }
+    .stat-head { display: flex; justify-content: space-between; align-items: center; font-size: 0.78rem; color: var(--muted); font-weight: 600; }
+    .stat-val { display: block; font-size: 1.15rem; font-weight: 700; margin-top: 4px; }
+    .stat-sub { display: block; font-size: 0.75rem; color: var(--muted); margin-top: 2px; }
     .text-ok { color: var(--success); }
     .text-err { color: var(--danger); }
-    .stale-tag {
-      background: #fef3c7;
-      color: #92400e;
-      font-size: 0.68rem;
-      padding: 1px 6px;
-      border-radius: 6px;
-      margin-left: 4px;
-    }
-    .btn-mini {
-      border: 1px solid var(--border);
-      background: var(--subtle);
-      color: #334155;
-      border-radius: 6px;
-      padding: 2px 8px;
-      font-size: 0.74rem;
-      font-weight: 600;
-      cursor: pointer;
-    }
+    .stale-tag { background: #fef3c7; color: #92400e; font-size: 0.68rem; padding: 1px 6px; border-radius: 6px; margin-left: 4px; }
+    .btn-mini { border: 1px solid var(--border); background: var(--subtle); color: #334155; border-radius: 6px; padding: 2px 8px; font-size: 0.74rem; font-weight: 600; cursor: pointer; }
     .btn-mini:hover { background: #e2e8f0; }
-
-    /* Card chung */
-    .card {
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: var(--radius);
-      padding: 16px 18px;
-      box-shadow: var(--shadow);
-    }
-    .card-top {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      flex-wrap: wrap;
-      gap: 10px;
-      margin-bottom: 12px;
-    }
+    .card-top { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 12px; }
     .card-top h2 { margin: 0; font-size: 1.02rem; }
     .card-meta { font-size: 0.82rem; color: var(--muted); }
-
-    /* Khung mo phong LED 8x32 */
-    .led-bezel {
-      background: #0b1017;
-      border: 3px solid #1e293b;
-      border-radius: 10px;
-      padding: 8px;
-      box-shadow: inset 0 2px 12px rgba(0, 0, 0, 0.7);
-    }
-    #ledCanvas {
-      display: block;
-      width: 100%;
-      height: auto;
-      aspect-ratio: 4 / 1;
-      border-radius: 6px;
-    }
-    .cmd-strip {
-      margin-top: 10px;
-      padding: 7px 12px;
-      border-radius: 8px;
-      background: var(--subtle);
-      border: 1px solid var(--border);
-      font-size: 0.81rem;
-      color: var(--muted);
-      word-break: break-all;
-    }
+    .led-bezel { background: #0b1017; border: 3px solid #1e293b; border-radius: 10px; padding: 8px; box-shadow: inset 0 2px 12px rgba(0, 0, 0, 0.7); }
+    #khungLedCanvas { display: block; width: 100%; height: auto; aspect-ratio: 4 / 1; border-radius: 6px; }
+    .cmd-strip { margin-top: 10px; padding: 7px 12px; border-radius: 8px; background: var(--subtle); border: 1px solid var(--border); font-size: 0.81rem; color: var(--muted); word-break: break-all; }
     .cmd-strip code { color: var(--text); font-weight: 600; }
-
-    /* 4 nut chon nguon hien thi */
-    .mode-grid {
-      display: grid;
-      grid-template-columns: repeat(4, minmax(0, 1fr));
-      gap: 10px;
-      margin-bottom: 14px;
-    }
-    .mode-btn {
-      padding: 10px 12px;
-      border-radius: 10px;
-      border: 1.5px solid var(--border);
-      background: var(--subtle);
-      color: #334155;
-      font-weight: 600;
-      font-size: 0.88rem;
-      cursor: pointer;
-      transition: all 0.15s ease;
-    }
+    .mode-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin-bottom: 14px; }
+    .mode-btn { padding: 10px 12px; border-radius: 10px; border: 1.5px solid var(--border); background: var(--subtle); color: #334155; font-weight: 600; font-size: 0.88rem; cursor: pointer; transition: all 0.15s ease; }
     .mode-btn:hover { border-color: #93c5fd; background: #eff6ff; color: var(--primary); }
-    .mode-btn.active {
-      background: var(--primary);
-      border-color: var(--primary);
-      color: #fff;
-      box-shadow: 0 3px 10px rgba(37, 99, 235, 0.25);
-    }
-
-    /* Form dieu khien */
-    .row-input {
-      display: flex;
-      gap: 10px;
-      margin-bottom: 6px;
-    }
-    input[type="text"], select {
-      width: 100%;
-      padding: 9px 12px;
-      border: 1px solid #cbd5e1;
-      border-radius: 8px;
-      font-size: 0.9rem;
-      font-family: inherit;
-    }
-    input[type="text"]:focus, select:focus {
-      outline: none;
-      border-color: var(--primary);
-      box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
-    }
+    .mode-btn.active { background: var(--primary); border-color: var(--primary); color: #fff; box-shadow: 0 3px 10px rgba(37, 99, 235, 0.25); }
+    .row-input { display: flex; gap: 10px; margin-bottom: 6px; }
+    input[type="text"], select { width: 100%; padding: 9px 12px; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 0.9rem; font-family: inherit; }
+    input[type="text"]:focus, select:focus { outline: none; border-color: var(--primary); box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12); }
     input[type="range"] { width: 100%; accent-color: var(--primary); cursor: pointer; }
-
-    .preview-line {
-      font-size: 0.8rem;
-      color: var(--muted);
-      margin-bottom: 14px;
-    }
-    .preview-line code {
-      background: #f1f5f9;
-      padding: 2px 7px;
-      border-radius: 5px;
-      color: var(--text);
-      font-weight: 700;
-    }
-
-    .controls-3 {
-      display: grid;
-      grid-template-columns: repeat(3, minmax(0, 1fr));
-      gap: 14px;
-      align-items: center;
-    }
-    .field label {
-      display: block;
-      font-size: 0.83rem;
-      font-weight: 600;
-      margin-bottom: 6px;
-      color: #334155;
-    }
-
-    .btn {
-      padding: 9px 16px;
-      border-radius: 8px;
-      border: 1px solid transparent;
-      font-size: 0.88rem;
-      font-weight: 600;
-      cursor: pointer;
-      white-space: nowrap;
-    }
+    .preview-line { font-size: 0.8rem; color: var(--muted); margin-bottom: 14px; }
+    .preview-line code { background: #f1f5f9; padding: 2px 7px; border-radius: 5px; color: var(--text); font-weight: 700; }
+    .controls-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; align-items: center; }
+    .field label { display: block; font-size: 0.83rem; font-weight: 600; margin-bottom: 6px; color: #334155; }
+    .btn { padding: 9px 16px; border-radius: 8px; border: 1px solid transparent; font-size: 0.88rem; font-weight: 600; cursor: pointer; white-space: nowrap; }
     .btn-primary { background: var(--primary); color: #fff; }
     .btn-primary:hover { background: var(--primary-hover); }
     .btn-on { background: var(--success); color: #fff; }
     .btn-off { background: #fef2f2; color: var(--danger); border-color: #fecaca; }
-
-    /* Bang lich su */
     .table-wrap { overflow-x: auto; }
-    table {
-      width: 100%;
-      border-collapse: collapse;
-      font-size: 0.83rem;
-    }
-    th, td {
-      padding: 8px 10px;
-      border-bottom: 1px solid var(--border);
-      text-align: left;
-    }
+    table { width: 100%; border-collapse: collapse; font-size: 0.83rem; }
+    th, td { padding: 8px 10px; border-bottom: 1px solid var(--border); text-align: left; }
     th { background: var(--subtle); color: #475569; font-weight: 600; white-space: nowrap; }
-    .badge {
-      display: inline-block;
-      padding: 2px 7px;
-      border-radius: 6px;
-      font-size: 0.72rem;
-      font-weight: 700;
-    }
+    .badge { display: inline-block; padding: 2px 7px; border-radius: 6px; font-size: 0.72rem; font-weight: 700; }
     .b-web { background: #dbeafe; color: #1d4ed8; }
     .b-auto { background: #d1fae5; color: #047857; }
     .b-btn { background: #fef3c7; color: #b45309; }
     .b-mode { background: #f1f5f9; color: #334155; }
-
-    /* Toast thong bao */
-    #toast {
-      position: fixed;
-      right: 18px;
-      bottom: 18px;
-      padding: 10px 16px;
-      border-radius: 10px;
-      color: #fff;
-      font-weight: 600;
-      font-size: 0.86rem;
-      box-shadow: 0 8px 20px rgba(15, 23, 42, 0.22);
-      display: none;
-      z-index: 99;
-    }
-
-    @media (max-width: 860px) {
-      .status-grid, .mode-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-      .controls-3 { grid-template-columns: 1fr; }
-    }
-    @media (max-width: 520px) {
-      .status-grid, .mode-grid { grid-template-columns: 1fr; }
-      .row-input { flex-direction: column; }
-    }
+    #thongBao { position: fixed; right: 18px; bottom: 18px; padding: 10px 16px; border-radius: 10px; color: #fff; font-weight: 600; font-size: 0.86rem; box-shadow: 0 8px 20px rgba(15, 23, 42, 0.22); display: none; z-index: 99; }
+    @media (max-width: 860px) { .status-grid, .mode-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .controls-3 { grid-template-columns: 1fr; } }
+    @media (max-width: 520px) { .status-grid, .mode-grid { grid-template-columns: 1fr; } .row-input { flex-direction: column; } }
   </style>
 </head>
 <body>
   <div class="container">
-    <!-- 1. Tieu de & trang thai WebSocket -->
     <header class="header">
       <div>
         <h1>Hệ thống hiển thị ma trận đèn quang báo 8×32</h1>
         <p>Arduino Uno · MAX7219 · DHT11 · ESP32-S3 · MQTT HiveMQ Realtime</p>
       </div>
-      <div id="wsPill" class="ws-pill">
-        <span class="ws-dot"></span>
-        <span id="wsText">Đang kết nối...</span>
-      </div>
+      <div id="vienTrangThaiWs" class="ws-pill"><span class="ws-dot"></span><span id="chuTrangThaiWs">Đang kết nối...</span></div>
     </header>
 
-    <!-- 2. Hang 4 the trang thai -->
     <section class="status-grid">
       <div class="stat-card">
         <div class="stat-head"><span>Trạng thái mạch LED</span></div>
-        <strong id="stDevice" class="stat-val text-err">Offline</strong>
-        <span id="stDeviceSub" class="stat-sub">Chờ tín hiệu ESP32-S3</span>
+        <strong id="theThietBi" class="stat-val text-err">Offline</strong>
+        <span id="moTaThietBi" class="stat-sub">Chờ tín hiệu ESP32-S3</span>
       </div>
-
       <div class="stat-card">
         <div class="stat-head"><span>Nhiệt độ (DHT11)</span></div>
-        <strong id="stTemp" class="stat-val">-- °C</strong>
-        <span id="stTempSub" class="stat-sub">Chờ cảm biến</span>
+        <strong id="theNhietDo" class="stat-val">-- °C</strong>
+        <span id="moTaNhietDo" class="stat-sub">Chờ cảm biến</span>
       </div>
-
       <div class="stat-card">
         <div class="stat-head"><span>Độ ẩm (DHT11)</span></div>
-        <strong id="stHum" class="stat-val">-- %</strong>
-        <span id="stHumSub" class="stat-sub">Cập nhật mỗi 5 giây</span>
+        <strong id="theDoAm" class="stat-val">-- %</strong>
+        <span id="moTaDoAm" class="stat-sub">Cập nhật mỗi 5 giây</span>
       </div>
-
       <div class="stat-card">
         <div class="stat-head">
-          <span>Giá vàng SJC <span id="stGoldStale" class="stale-tag" style="display:none">Dự phòng</span></span>
-          <button id="btnRefreshGold" type="button" class="btn-mini">Làm mới</button>
+          <span>Giá vàng SJC <span id="nhanVangDuPhong" class="stale-tag" style="display:none">Dự phòng</span></span>
+          <button id="nutLamMoiVang" type="button" class="btn-mini">Làm mới</button>
         </div>
-        <strong id="stGold" class="stat-val">--</strong>
-        <span id="stGoldSub" class="stat-sub">Đang tải...</span>
+        <strong id="theGiaVang" class="stat-val">--</strong>
+        <span id="moTaGiaVang" class="stat-sub">Đang tải...</span>
       </div>
     </section>
 
-    <!-- 3. Khung mo phong LED 8x32 -->
     <section class="card">
       <div class="card-top">
         <div>
           <h2>Mô phỏng ma trận LED 8×32 (Font 5×7)</h2>
-          <div id="ledMeta" class="card-meta">Hiệu ứng: SL · Tốc độ: 55 · Độ sáng: 8/15 · Nguồn: BẬT</div>
+          <div id="thongTinLed" class="card-meta">Hiệu ứng: SL · Tốc độ: 55 · Độ sáng: 8/15 · Nguồn: BẬT</div>
         </div>
       </div>
-      <div class="led-bezel">
-        <canvas id="ledCanvas" width="960" height="240"></canvas>
-      </div>
-      <div class="cmd-strip">
-        Lệnh MQTT/UART: <code id="cmdPreview">{}</code>
-      </div>
+      <div class="led-bezel"><canvas id="khungLedCanvas" width="960" height="240"></canvas></div>
+      <div class="cmd-strip">Lệnh MQTT/UART: <code id="xemLenhJson">{}</code></div>
     </section>
 
-    <!-- 4. Bang dieu khien gon -->
     <section class="card">
       <div class="card-top">
         <div>
           <h2>Điều khiển bảng đèn quang báo</h2>
           <div class="card-meta">Chọn 1 trong 4 nguồn hiển thị hoặc nhập văn bản mới rồi nhấn Gửi lệnh</div>
         </div>
-        <button id="btnPower" type="button" class="btn btn-off">Tắt LED</button>
+        <button id="nutNguonLed" type="button" class="btn btn-off">Tắt LED</button>
       </div>
-
-      <!-- 4 nut chon nguon hien thi -->
-      <div class="mode-grid" id="modeButtons">
+      <div class="mode-grid" id="nhomNutCheDo">
         <button type="button" class="mode-btn active" data-mode="custom">Văn bản tự nhập</button>
         <button type="button" class="mode-btn" data-mode="temp">Nhiệt độ</button>
         <button type="button" class="mode-btn" data-mode="hum">Độ ẩm</button>
         <button type="button" class="mode-btn" data-mode="gold">Giá vàng</button>
       </div>
-
-      <!-- O nhap chu + Nut gui -->
-      <form id="displayForm">
+      <form id="bieuMauDieuKhien">
         <div class="row-input">
-          <input id="inputText" type="text" maxlength="120" placeholder="Nhập nội dung tiếng Việt hoặc ASCII (tối đa 100 ký tự)..." />
+          <input id="oNhapChu" type="text" maxlength="120" placeholder="Nhập nội dung tiếng Việt hoặc ASCII (tối đa 100 ký tự)..." />
           <button type="submit" class="btn btn-primary">Gửi lệnh</button>
         </div>
-        <div class="preview-line">
-          Bản không dấu gửi mạch LED (<span id="charCount">0</span>/100): <code id="asciiPreview">XIN CHAO</code>
-        </div>
-
-        <!-- Hieu ung + Toc do + Do sang -->
+        <div class="preview-line">Bản không dấu gửi mạch LED (<span id="demKyTu">0</span>/100): <code id="xemTruocAscii">XIN CHAO</code></div>
         <div class="controls-3">
           <div class="field">
-            <label for="selectEffect">Hiệu ứng</label>
-            <select id="selectEffect">
+            <label for="chonHieuUng">Hiệu ứng</label>
+            <select id="chonHieuUng">
               <option value="SL">Cuộn trái (SL)</option>
               <option value="SR">Cuộn phải (SR)</option>
               <option value="PR">Đứng yên, căn giữa (PR)</option>
               <option value="BL">Nhấp nháy (BL)</option>
             </select>
           </div>
-
           <div class="field">
-            <label for="rangeSpeed">Tốc độ: <strong id="valSpeed">55</strong> (1–100)</label>
-            <input id="rangeSpeed" type="range" min="1" max="100" value="55" />
+            <label for="thanhTocDo">Tốc độ: <strong id="giaTriTocDo">55</strong> (1–100)</label>
+            <input id="thanhTocDo" type="range" min="1" max="100" value="55" />
           </div>
-
           <div class="field">
-            <label for="rangeBright">Độ sáng: <strong id="valBright">8</strong> (0–15)</label>
-            <input id="rangeBright" type="range" min="0" max="15" value="8" />
+            <label for="thanhDoSang">Độ sáng: <strong id="giaTriDoSang">8</strong> (0–15)</label>
+            <input id="thanhDoSang" type="range" min="0" max="15" value="8" />
           </div>
         </div>
       </form>
     </section>
 
-    <!-- 5. Bang lich su 20 lenh gan nhat -->
     <section class="card">
       <div class="card-top">
         <h2>Lịch sử 20 lệnh gần nhất</h2>
-        <span id="logCount" class="card-meta">0 bản ghi</span>
+        <span id="soLuongLichSu" class="card-meta">0 bản ghi</span>
       </div>
       <div class="table-wrap">
         <table>
@@ -442,23 +172,17 @@
               <th>Ghi chú</th>
             </tr>
           </thead>
-          <tbody id="logsBody">
+          <tbody id="bangLichSu">
             <tr><td colspan="6" style="text-align:center;color:#64748b;padding:16px">Chưa có dữ liệu</td></tr>
           </tbody>
         </table>
       </div>
     </section>
   </div>
-
-  <div id="toast"></div>
-
-  <!-- Socket.IO client duoc Express/Socket.IO phuc vu san tren cung domain -->
+  <div id="thongBao"></div>
   <script src="/socket.io/socket.io.js"></script>
   <script>
-    // =========================================================================
-    // 1. BANG FONT BITMAP 5x7 CHUAN ASCII CHO MO PHONG LED 8x32
-    // =========================================================================
-    const FONT_5X7 = {
+    const BANG_MA_FONT_5X7 = {
       ' ':[0x00,0x00,0x00,0x00,0x00], '!':[0x00,0x00,0x5f,0x00,0x00], '"':[0x00,0x07,0x00,0x07,0x00],
       '#':[0x14,0x7f,0x14,0x7f,0x14], '$':[0x24,0x2a,0x7f,0x2a,0x12], '%':[0x23,0x13,0x08,0x64,0x62],
       '&':[0x36,0x49,0x55,0x22,0x50], "'":[0x00,0x05,0x03,0x00,0x00], '(':[0x00,0x1c,0x22,0x41,0x00],
@@ -481,411 +205,261 @@
       'Y':[0x07,0x08,0x70,0x08,0x07], 'Z':[0x61,0x51,0x49,0x45,0x43], '[':[0x00,0x7f,0x41,0x41,0x00],
       '\\':[0x02,0x04,0x08,0x10,0x20], ']':[0x00,0x41,0x41,0x7f,0x00], '^':[0x04,0x02,0x01,0x02,0x04],
       '_':[0x40,0x40,0x40,0x40,0x40], '{':[0x00,0x08,0x36,0x41,0x00], '|':[0x00,0x00,0x7f,0x00,0x00],
-      '}':[0x00,0x41,0x36,0x08,0x00], '~':[0x10,0x08,0x08,0x10,0x08],
+      '}':[0x00,0x41,0x36,0x08,0x00], '~':[0x10,0x08,0x08,0x10,0x08]
     };
-
-    const MODE_LABELS = { custom: 'Văn bản', temp: 'Nhiệt độ', hum: 'Độ ẩm', gold: 'Giá vàng' };
-    const EFFECT_LABELS = { SL: 'Cuộn trái (SL)', SR: 'Cuộn phải (SR)', PR: 'Đứng yên (PR)', BL: 'Nhấp nháy (BL)' };
-
-    // Trang thai cuc bo cua giao dien
-    const ui = {
-      mode: 'custom',
-      power: 1,
-      text: 'XIN CHAO QUANG BAO LED 8X32',
-      displayText: 'XIN CHAO QUANG BAO LED 8X32',
-      effect: 'SL',
-      speed: 55,
-      brightness: 8,
+    const TEN_CHE_DO = { custom: 'Văn bản', temp: 'Nhiệt độ', hum: 'Độ ẩm', gold: 'Giá vàng' };
+    const TEN_HIEU_UNG = { SL: 'Cuộn trái (SL)', SR: 'Cuộn phải (SR)', PR: 'Đứng yên (PR)', BL: 'Nhấp nháy (BL)' };
+    const trangThaiGiaoDien = {
+      cheDo: 'custom',
+      nguonLed: 1,
+      noiDungGoc: 'XIN CHAO QUANG BAO LED 8X32',
+      noiDungHienThi: 'XIN CHAO QUANG BAO LED 8X32',
+      hieuUngHienThi: 'SL',
+      tocDoChay: 55,
+      doSangLed: 8
     };
+    const layPhanTu = (maId) => document.getElementById(maId);
+    const cacNutCheDo = document.querySelectorAll('.mode-btn');
+    let maKhungHinh = 0, boDemThongBao = null;
 
-    let animFrameId = 0;
-    let toastTimer = null;
-
-    // Tham chieu cac phan tu DOM
-    const el = {
-      wsPill: document.getElementById('wsPill'),
-      wsText: document.getElementById('wsText'),
-      stDevice: document.getElementById('stDevice'),
-      stDeviceSub: document.getElementById('stDeviceSub'),
-      stTemp: document.getElementById('stTemp'),
-      stTempSub: document.getElementById('stTempSub'),
-      stHum: document.getElementById('stHum'),
-      stHumSub: document.getElementById('stHumSub'),
-      stGold: document.getElementById('stGold'),
-      stGoldSub: document.getElementById('stGoldSub'),
-      stGoldStale: document.getElementById('stGoldStale'),
-      ledCanvas: document.getElementById('ledCanvas'),
-      ledMeta: document.getElementById('ledMeta'),
-      cmdPreview: document.getElementById('cmdPreview'),
-      btnPower: document.getElementById('btnPower'),
-      btnRefreshGold: document.getElementById('btnRefreshGold'),
-      modeButtons: document.querySelectorAll('.mode-btn'),
-      displayForm: document.getElementById('displayForm'),
-      inputText: document.getElementById('inputText'),
-      charCount: document.getElementById('charCount'),
-      asciiPreview: document.getElementById('asciiPreview'),
-      selectEffect: document.getElementById('selectEffect'),
-      rangeSpeed: document.getElementById('rangeSpeed'),
-      valSpeed: document.getElementById('valSpeed'),
-      rangeBright: document.getElementById('rangeBright'),
-      valBright: document.getElementById('valBright'),
-      logsBody: document.getElementById('logsBody'),
-      logCount: document.getElementById('logCount'),
-      toast: document.getElementById('toast'),
-    };
-
-    // =========================================================================
-    // 2. HAM TIEN ICH GIAO DIEN
-    // =========================================================================
-
-    /** Bo dau tieng Viet -> ASCII IN HOA toi da 100 ky tu */
-    function toAsciiUpper(str) {
-      return String(str || '')
-        .replace(/đ/g, 'd')
-        .replace(/Đ/g, 'D')
-        .normalize('NFD')
-        .replace(/[\u0300-\u036f]/g, '')
-        .toUpperCase()
-        .replace(/[^\x20-\x7E]/g, ' ')
-        .replace(/\s+/g, ' ')
-        .trim()
-        .slice(0, 100);
+    function chuyenChuKhongDau(chuoi) {
+      return String(chuoi || '').replace(/đ/g, 'd').replace(/Đ/g, 'D').normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+        .toUpperCase().replace(/[^\x20-\x7E]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 100);
     }
 
-    /** Hien thi thong bao nhanh o goc phai man hinh */
-    function showToast(msg, color = '#059669') {
-      el.toast.textContent = msg;
-      el.toast.style.background = color;
-      el.toast.style.display = 'block';
-      clearTimeout(toastTimer);
-      toastTimer = setTimeout(() => { el.toast.style.display = 'none'; }, 3000);
+    function hienThongBao(noiDung, mauNen = '#059669') {
+      const hop = layPhanTu('thongBao');
+      hop.textContent = noiDung;
+      hop.style.background = mauNen;
+      hop.style.display = 'block';
+      clearTimeout(boDemThongBao);
+      boDemThongBao = setTimeout(() => { hop.style.display = 'none'; }, 3000);
     }
 
-    /** Cap nhat dong xem truoc chu khong dau */
-    function updateAsciiPreview() {
-      const ascii = toAsciiUpper(el.inputText.value);
-      el.charCount.textContent = String(ascii.length);
-      el.asciiPreview.textContent = ascii || 'XIN CHAO';
+    function capNhatXemTruoc() {
+      const chuKhongDau = chuyenChuKhongDau(layPhanTu('oNhapChu').value);
+      layPhanTu('demKyTu').textContent = String(chuKhongDau.length);
+      layPhanTu('xemTruocAscii').textContent = chuKhongDau || 'XIN CHAO';
     }
 
-    // =========================================================================
-    // 3. BO MO PHONG MA TRAN LED 8x32 TREN CANVAS 2D
-    // =========================================================================
-
-    /** Chuyen chuoi ASCII thanh mang cot pixel 5x7 */
-    function textToColumns(text) {
-      const cols = [];
-      const s = String(text || ' ').toUpperCase();
-      for (let i = 0; i < s.length; i++) {
-        const glyph = FONT_5X7[s[i]] || FONT_5X7[' '];
-        for (let c = 0; c < glyph.length; c++) cols.push(glyph[c]);
-        if (i < s.length - 1) cols.push(0x00);
+    function chuyenChuThanhCotPixel(noiDung) {
+      const mangCot = [];
+      const chuoi = String(noiDung || ' ').toUpperCase();
+      for (let i = 0; i < chuoi.length; i++) {
+        mangCot.push(...(BANG_MA_FONT_5X7[chuoi[i]] || BANG_MA_FONT_5X7[' ']));
+        if (i < chuoi.length - 1) mangCot.push(0x00);
       }
-      return cols;
+      return mangCot;
     }
 
-    /** Ve 1 khung hinh ma tran 8 hang x 32 cot */
-    function drawMatrix(frameCols, alphaMul) {
-      const canvas = el.ledCanvas;
-      const ctx = canvas.getContext('2d');
-      const COLS = 32, ROWS = 8, padX = 14, padY = 12;
-      const cellW = (canvas.width - padX * 2) / COLS;
-      const cellH = (canvas.height - padY * 2) / ROWS;
-      const r = Math.min(cellW, cellH) * 0.37;
-
-      ctx.fillStyle = '#0b1017';
-      ctx.fillRect(0, 0, canvas.width, canvas.height);
-
-      // Duong chia 4 module MAX7219 8x8
-      ctx.strokeStyle = 'rgba(148,163,184,0.15)';
-      ctx.lineWidth = 1;
+    function veMaTranLed(cacCotKhung, heSoSang) {
+      const khungVe = layPhanTu('khungLedCanvas'), butVe = khungVe.getContext('2d');
+      const SO_COT = 32, SO_HANG = 8, leNgang = 14, leDoc = 12;
+      const rongO = (khungVe.width - leNgang * 2) / SO_COT, caoO = (khungVe.height - leDoc * 2) / SO_HANG;
+      const banKinh = Math.min(rongO, caoO) * 0.37;
+      butVe.fillStyle = '#0b1017';
+      butVe.fillRect(0, 0, khungVe.width, khungVe.height);
+      butVe.strokeStyle = 'rgba(148,163,184,0.15)';
+      butVe.lineWidth = 1;
       for (let m = 1; m < 4; m++) {
-        const x = padX + m * 8 * cellW;
-        ctx.beginPath();
-        ctx.moveTo(x, padY - 4);
-        ctx.lineTo(x, canvas.height - padY + 4);
-        ctx.stroke();
+        const toaDoX = leNgang + m * 8 * rongO;
+        butVe.beginPath();
+        butVe.moveTo(toaDoX, leDoc - 4);
+        butVe.lineTo(toaDoX, khungVe.height - leDoc + 4);
+        butVe.stroke();
       }
-
-      const baseBright = 0.22 + (Math.max(0, Math.min(15, ui.brightness)) / 15) * 0.78;
-      const alpha = ui.power ? Math.max(0, Math.min(1, baseBright * alphaMul)) : 0;
-
-      for (let col = 0; col < COLS; col++) {
-        const bits = ui.power ? (frameCols[col] || 0) : 0;
-        for (let row = 0; row < ROWS; row++) {
-          const cx = padX + (col + 0.5) * cellW;
-          const cy = padY + (row + 0.5) * cellH;
-          const lit = row < 7 && ((bits >> row) & 1) === 1 && alpha > 0.03;
-
-          if (lit) {
-            const g = ctx.createRadialGradient(cx, cy, r * 0.2, cx, cy, r * 2.1);
-            g.addColorStop(0, `rgba(255,82,82,${0.95 * alpha})`);
-            g.addColorStop(0.5, `rgba(239,68,68,${0.45 * alpha})`);
-            g.addColorStop(1, 'rgba(239,68,68,0)');
-            ctx.fillStyle = g;
-            ctx.beginPath();
-            ctx.arc(cx, cy, r * 2.1, 0, Math.PI * 2);
-            ctx.fill();
-
-            ctx.fillStyle = `rgba(255,${Math.round(90 + 115 * alpha)},${Math.round(70 + 85 * alpha)},${alpha})`;
-            ctx.beginPath();
-            ctx.arc(cx, cy, r, 0, Math.PI * 2);
-            ctx.fill();
+      const doMo = trangThaiGiaoDien.nguonLed
+        ? Math.max(0, Math.min(1, (0.22 + (Math.max(0, Math.min(15, trangThaiGiaoDien.doSangLed)) / 15) * 0.78) * heSoSang))
+        : 0;
+      for (let cot = 0; cot < SO_COT; cot++) {
+        const bitCot = trangThaiGiaoDien.nguonLed ? (cacCotKhung[cot] || 0) : 0;
+        for (let hang = 0; hang < SO_HANG; hang++) {
+          const tamX = leNgang + (cot + 0.5) * rongO, tamY = leDoc + (hang + 0.5) * caoO;
+          if (hang < 7 && ((bitCot >> hang) & 1) === 1 && doMo > 0.03) {
+            const quanhSang = butVe.createRadialGradient(tamX, tamY, banKinh * 0.2, tamX, tamY, banKinh * 2.1);
+            quanhSang.addColorStop(0, `rgba(255,82,82,${0.95 * doMo})`);
+            quanhSang.addColorStop(0.5, `rgba(239,68,68,${0.45 * doMo})`);
+            quanhSang.addColorStop(1, 'rgba(239,68,68,0)');
+            butVe.fillStyle = quanhSang;
+            butVe.beginPath();
+            butVe.arc(tamX, tamY, banKinh * 2.1, 0, Math.PI * 2);
+            butVe.fill();
+            butVe.fillStyle = `rgba(255,${Math.round(90 + 115 * doMo)},${Math.round(70 + 85 * doMo)},${doMo})`;
+            butVe.beginPath();
+            butVe.arc(tamX, tamY, banKinh, 0, Math.PI * 2);
+            butVe.fill();
           } else {
-            ctx.fillStyle = '#1d2633';
-            ctx.beginPath();
-            ctx.arc(cx, cy, r * 0.9, 0, Math.PI * 2);
-            ctx.fill();
+            butVe.fillStyle = '#1d2633';
+            butVe.beginPath();
+            butVe.arc(tamX, tamY, banKinh * 0.9, 0, Math.PI * 2);
+            butVe.fill();
           }
         }
       }
     }
 
-    /** Chay vong lap hoat anh LED theo 4 hieu ung SL / SR / PR / BL */
-    function startLedAnimation() {
-      cancelAnimationFrame(animFrameId);
-      const COLS = 32;
-      const textCols = textToColumns(ui.displayText || ' ');
-      const stepMs = Math.round(200 - ((Math.max(1, Math.min(100, ui.speed)) - 1) * 185) / 99);
+    function chayHieuUngLed() {
+      cancelAnimationFrame(maKhungHinh);
+      const SO_COT = 32, cotChu = chuyenChuThanhCotPixel(trangThaiGiaoDien.noiDungHienThi || ' ');
+      const buocMs = Math.round(200 - ((Math.max(1, Math.min(100, trangThaiGiaoDien.tocDoChay)) - 1) * 185) / 99);
+      const khungCanGiua = new Uint8Array(SO_COT);
+      const viTriBatDau = cotChu.length <= SO_COT ? Math.floor((SO_COT - cotChu.length) / 2) : 0;
+      for (let i = 0; i < Math.min(SO_COT, cotChu.length); i++) khungCanGiua[viTriBatDau + i] = cotChu[i];
 
-      // Khung tinh can giua cho PR va BL
-      const centered = new Uint8Array(COLS);
-      if (textCols.length <= COLS) {
-        const start = Math.floor((COLS - textCols.length) / 2);
-        for (let i = 0; i < textCols.length; i++) centered[start + i] = textCols[i];
-      } else {
-        for (let i = 0; i < COLS; i++) centered[i] = textCols[i];
-      }
+      if (!trangThaiGiaoDien.nguonLed) return veMaTranLed(new Uint8Array(SO_COT), 0);
+      if (trangThaiGiaoDien.hieuUngHienThi === 'PR') return veMaTranLed(khungCanGiua, 1);
 
-      if (!ui.power) {
-        drawMatrix(new Uint8Array(COLS), 0);
-        return;
-      }
-      if (ui.effect === 'PR') {
-        drawMatrix(centered, 1);
-        return;
-      }
-
-      const t0 = performance.now();
-      function tick(now) {
-        const elapsed = now - t0;
-        const frame = new Uint8Array(COLS);
-        let alpha = 1;
-
-        if (ui.effect === 'SL') {
-          const step = Math.floor(elapsed / stepMs) % (textCols.length + COLS);
-          for (let c = 0; c < COLS; c++) {
-            const idx = c + step - COLS;
-            if (idx >= 0 && idx < textCols.length) frame[c] = textCols[idx];
+      const mocBatDau = performance.now();
+      function capNhatKhung(thoiDiem) {
+        const daQuaMs = thoiDiem - mocBatDau, khung = new Uint8Array(SO_COT);
+        let heSoSang = 1;
+        if (trangThaiGiaoDien.hieuUngHienThi === 'SL' || trangThaiGiaoDien.hieuUngHienThi === 'SR') {
+          const buoc = Math.floor(daQuaMs / buocMs) % (cotChu.length + SO_COT);
+          for (let c = 0; c < SO_COT; c++) {
+            const chiSo = trangThaiGiaoDien.hieuUngHienThi === 'SL' ? (c + buoc - SO_COT) : (c - buoc + cotChu.length);
+            if (chiSo >= 0 && chiSo < cotChu.length) khung[c] = cotChu[chiSo];
           }
-        } else if (ui.effect === 'SR') {
-          const step = Math.floor(elapsed / stepMs) % (textCols.length + COLS);
-          for (let c = 0; c < COLS; c++) {
-            const idx = c - step + textCols.length;
-            if (idx >= 0 && idx < textCols.length) frame[c] = textCols[idx];
-          }
-        } else if (ui.effect === 'BL') {
-          frame.set(centered);
-          const halfPeriod = Math.max(180, stepMs * 6);
-          alpha = Math.floor(elapsed / halfPeriod) % 2 === 0 ? 1 : 0.08;
+        } else if (trangThaiGiaoDien.hieuUngHienThi === 'BL') {
+          khung.set(khungCanGiua);
+          heSoSang = Math.floor(daQuaMs / Math.max(180, buocMs * 6)) % 2 === 0 ? 1 : 0.08;
         }
-
-        drawMatrix(frame, alpha);
-        animFrameId = requestAnimationFrame(tick);
+        veMaTranLed(khung, heSoSang);
+        maKhungHinh = requestAnimationFrame(capNhatKhung);
       }
-      animFrameId = requestAnimationFrame(tick);
+      maKhungHinh = requestAnimationFrame(capNhatKhung);
     }
 
-    // =========================================================================
-    // 4. CAP NHAT GIAO DIEN TU DU LIEU SERVER
-    // =========================================================================
-
-    /** Cap nhat the trang thai thiet bi Online/Offline */
-    function renderDevice(dev) {
-      if (!dev) return;
-      el.stDevice.textContent = dev.online ? 'Online' : 'Offline';
-      el.stDevice.className = 'stat-val ' + (dev.online ? 'text-ok' : 'text-err');
-      el.stDeviceSub.textContent = dev.online ? 'Đã đồng bộ qua HiveMQ' : (dev.offlineReason || 'Mất kết nối');
+    function capNhatTheThietBi(duLieuThietBi) {
+      if (!duLieuThietBi) return;
+      layPhanTu('theThietBi').textContent = duLieuThietBi.online ? 'Online' : 'Offline';
+      layPhanTu('theThietBi').className = 'stat-val ' + (duLieuThietBi.online ? 'text-ok' : 'text-err');
+      layPhanTu('moTaThietBi').textContent = duLieuThietBi.online ? 'Đã đồng bộ qua HiveMQ' : (duLieuThietBi.offlineReason || 'Mất kết nối');
     }
 
-    /** Cap nhat 2 the Nhiet do & Do am */
-    function renderSensor(s) {
-      if (!s) return;
-      el.stTemp.textContent = s.temp !== null && s.temp !== undefined ? `${Number(s.temp).toFixed(1)} °C` : '-- °C';
-      el.stHum.textContent = s.hum !== null && s.hum !== undefined ? `${Number(s.hum).toFixed(1)} %` : '-- %';
-      el.stTempSub.textContent = s.updatedAt ? `Đọc lúc ${s.updatedAt}` : 'Chờ cảm biến';
-      el.stHumSub.textContent = (ui.mode === 'temp' || ui.mode === 'hum')
+    function capNhatTheCamBien(duLieuCamBien) {
+      if (!duLieuCamBien) return;
+      layPhanTu('theNhietDo').textContent = duLieuCamBien.temp !== null && duLieuCamBien.temp !== undefined ? `${Number(duLieuCamBien.temp).toFixed(1)} °C` : '-- °C';
+      layPhanTu('theDoAm').textContent = duLieuCamBien.hum !== null && duLieuCamBien.hum !== undefined ? `${Number(duLieuCamBien.hum).toFixed(1)} %` : '-- %';
+      layPhanTu('moTaNhietDo').textContent = duLieuCamBien.updatedAt ? `Đọc lúc ${duLieuCamBien.updatedAt}` : 'Chờ cảm biến';
+      layPhanTu('moTaDoAm').textContent = (trangThaiGiaoDien.cheDo === 'temp' || trangThaiGiaoDien.cheDo === 'hum')
         ? 'Tự động gửi ESP32 khi thay đổi'
         : 'Cập nhật mỗi 5 giây';
     }
 
-    /** Cap nhat bang lich su 20 lenh gan nhat */
-    function renderLogs(logs) {
-      const list = Array.isArray(logs) ? logs : [];
-      el.logCount.textContent = `${list.length} bản ghi`;
-      if (list.length === 0) {
-        el.logsBody.innerHTML = '<tr><td colspan="6" style="text-align:center;color:#64748b;padding:16px">Chưa có lịch sử lệnh</td></tr>';
-        return;
-      }
-      el.logsBody.innerHTML = list.map((item) => {
-        const srcClass = item.source === 'AUTO' ? 'b-auto' : item.source === 'HARDWARE_BUTTON' ? 'b-btn' : 'b-web';
-        const srcText = item.source === 'AUTO' ? 'Tự động' : item.source === 'HARDWARE_BUTTON' ? 'Nút cứng' : 'Web';
-        const txt = item.power ? item.text : '(TẮT LED)';
-        return `<tr>
-          <td>${item.time || '--'}</td>
-          <td><span class="badge ${srcClass}">${srcText}</span></td>
-          <td><span class="badge b-mode">${MODE_LABELS[item.mode] || item.mode}</span></td>
-          <td><code>${txt.replace(/</g, '&lt;')}</code></td>
-          <td>${item.effect} / ${item.speed} / ${item.brightness}</td>
-          <td style="color:#64748b">${item.note || '--'}</td>
-        </tr>`;
-      }).join('');
+    function capNhatBangLichSu(danhSach) {
+      const danhSachLichSu = Array.isArray(danhSach) ? danhSach : [];
+      layPhanTu('soLuongLichSu').textContent = `${danhSachLichSu.length} bản ghi`;
+      layPhanTu('bangLichSu').innerHTML = danhSachLichSu.length === 0
+        ? '<tr><td colspan="6" style="text-align:center;color:#64748b;padding:16px">Chưa có lịch sử lệnh</td></tr>'
+        : danhSachLichSu.map((dong) => {
+            const lopNguon = dong.source === 'AUTO' ? 'b-auto' : dong.source === 'HARDWARE_BUTTON' ? 'b-btn' : 'b-web';
+            const tenNguon = dong.source === 'AUTO' ? 'Tự động' : dong.source === 'HARDWARE_BUTTON' ? 'Nút cứng' : 'Web';
+            return `<tr><td>${dong.time || '--'}</td><td><span class="badge ${lopNguon}">${tenNguon}</span></td><td><span class="badge b-mode">${TEN_CHE_DO[dong.mode] || dong.mode}</span></td><td><code>${(dong.power ? dong.text : '(TẮT LED)').replace(/</g, '&lt;')}</code></td><td>${dong.effect} / ${dong.speed} / ${dong.brightness}</td><td style="color:#64748b">${dong.note || '--'}</td></tr>`;
+          }).join('');
     }
 
-    /** Dong bo toan bo giao dien theo state tu Backend */
-    function renderState(data) {
-      if (!data) return;
-      ui.mode = data.mode || 'custom';
-      ui.power = data.power ? 1 : 0;
-      ui.text = data.text || '';
-      ui.displayText = data.displayText || 'CHO KET NOI...';
-      ui.effect = data.effect || 'SL';
-      ui.speed = Number(data.speed ?? 55);
-      ui.brightness = Number(data.brightness ?? 8);
+    function capNhatGiaoDien(duLieu) {
+      if (!duLieu) return;
+      trangThaiGiaoDien.cheDo = duLieu.mode || 'custom';
+      trangThaiGiaoDien.nguonLed = duLieu.power ? 1 : 0;
+      trangThaiGiaoDien.noiDungGoc = duLieu.text || '';
+      trangThaiGiaoDien.noiDungHienThi = duLieu.displayText || 'CHO KET NOI...';
+      trangThaiGiaoDien.hieuUngHienThi = duLieu.effect || 'SL';
+      trangThaiGiaoDien.tocDoChay = Number(duLieu.speed ?? 55);
+      trangThaiGiaoDien.doSangLed = Number(duLieu.brightness ?? 8);
 
-      // Dong bo form & nut
-      el.modeButtons.forEach((btn) => btn.classList.toggle('active', btn.dataset.mode === ui.mode));
-      if (document.activeElement !== el.inputText) {
-        el.inputText.value = ui.text;
-        updateAsciiPreview();
+      cacNutCheDo.forEach((nut) => nut.classList.toggle('active', nut.dataset.mode === trangThaiGiaoDien.cheDo));
+      if (document.activeElement !== layPhanTu('oNhapChu')) {
+        layPhanTu('oNhapChu').value = trangThaiGiaoDien.noiDungGoc;
+        capNhatXemTruoc();
       }
-      el.selectEffect.value = ui.effect;
-      el.rangeSpeed.value = ui.speed;
-      el.valSpeed.textContent = String(ui.speed);
-      el.rangeBright.value = ui.brightness;
-      el.valBright.textContent = String(ui.brightness);
+      layPhanTu('chonHieuUng').value = trangThaiGiaoDien.hieuUngHienThi;
+      layPhanTu('thanhTocDo').value = trangThaiGiaoDien.tocDoChay;
+      layPhanTu('giaTriTocDo').textContent = String(trangThaiGiaoDien.tocDoChay);
+      layPhanTu('thanhDoSang').value = trangThaiGiaoDien.doSangLed;
+      layPhanTu('giaTriDoSang').textContent = String(trangThaiGiaoDien.doSangLed);
+      layPhanTu('nutNguonLed').textContent = trangThaiGiaoDien.nguonLed ? 'Tắt LED' : 'Bật LED';
+      layPhanTu('nutNguonLed').className = 'btn ' + (trangThaiGiaoDien.nguonLed ? 'btn-off' : 'btn-on');
+      layPhanTu('thongTinLed').textContent = `Hiệu ứng: ${TEN_HIEU_UNG[trangThaiGiaoDien.hieuUngHienThi] || trangThaiGiaoDien.hieuUngHienThi} · Tốc độ: ${trangThaiGiaoDien.tocDoChay} · Độ sáng: ${trangThaiGiaoDien.doSangLed}/15 · Nguồn: ${trangThaiGiaoDien.nguonLed ? 'BẬT' : 'TẮT'}`;
+      layPhanTu('xemLenhJson').textContent = JSON.stringify(duLieu.lastCommand || {});
 
-      el.btnPower.textContent = ui.power ? 'Tắt LED' : 'Bật LED';
-      el.btnPower.className = 'btn ' + (ui.power ? 'btn-off' : 'btn-on');
-
-      el.ledMeta.textContent =
-        `Hiệu ứng: ${EFFECT_LABELS[ui.effect] || ui.effect} · Tốc độ: ${ui.speed} · Độ sáng: ${ui.brightness}/15 · Nguồn: ${ui.power ? 'BẬT' : 'TẮT'}`;
-      el.cmdPreview.textContent = JSON.stringify(data.lastCommand || {});
-
-      renderDevice(data.device);
-      renderSensor(data.sensor);
-
-      if (data.gold) {
-        el.stGold.textContent = data.gold.displayText || '--';
-        el.stGoldSub.textContent = `${data.gold.source || ''} · ${data.gold.updatedAt || ''}`;
-        el.stGoldStale.style.display = data.gold.stale ? 'inline' : 'none';
+      capNhatTheThietBi(duLieu.device);
+      capNhatTheCamBien(duLieu.sensor);
+      if (duLieu.gold) {
+        layPhanTu('theGiaVang').textContent = duLieu.gold.displayText || '--';
+        layPhanTu('moTaGiaVang').textContent = `${duLieu.gold.source || ''} · ${duLieu.gold.updatedAt || ''}`;
+        layPhanTu('nhanVangDuPhong').style.display = duLieu.gold.stale ? 'inline' : 'none';
       }
-
-      renderLogs(data.logs);
-      startLedAnimation();
+      capNhatBangLichSu(duLieu.logs);
+      chayHieuUngLed();
     }
 
-    // =========================================================================
-    // 5. GOI REST API & KET NOI SOCKET.IO REALTIME
-    // =========================================================================
-
-    /** Gui lenh dieu khien len POST /api/display */
-    async function sendDisplay(override = {}, okMsg = 'Đã gửi lệnh xuống bảng LED 8×32') {
+    async function guiLenhHienThi(ghiDe = {}, thongBaoThanhCong = 'Đã gửi lệnh xuống bảng LED 8×32') {
       try {
-        const body = {
-          mode: ui.mode,
-          text: el.inputText.value,
-          effect: el.selectEffect.value,
-          speed: Number(el.rangeSpeed.value),
-          brightness: Number(el.rangeBright.value),
-          power: ui.power,
-          ...override,
-        };
-        const res = await fetch('/api/display', {
+        const phanHoi = await fetch('/api/display', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(body),
+          body: JSON.stringify({
+            mode: trangThaiGiaoDien.cheDo,
+            text: layPhanTu('oNhapChu').value,
+            effect: layPhanTu('chonHieuUng').value,
+            speed: Number(layPhanTu('thanhTocDo').value),
+            brightness: Number(layPhanTu('thanhDoSang').value),
+            power: trangThaiGiaoDien.nguonLed,
+            ...ghiDe,
+          }),
         });
-        if (!res.ok) throw new Error('Lỗi gửi lệnh');
-        showToast(okMsg, '#059669');
-      } catch (err) {
-        showToast(err.message, '#dc2626');
+        if (!phanHoi.ok) throw new Error('Lỗi gửi lệnh');
+        hienThongBao(thongBaoThanhCong, '#059669');
+      } catch (loi) {
+        hienThongBao(loi.message, '#dc2626');
       }
     }
 
-    /** Lam moi gia vang SJC thu cong */
-    async function refreshGold() {
-      el.btnRefreshGold.disabled = true;
-      el.btnRefreshGold.textContent = '...';
+    async function lamMoiGiaVang() {
+      const nut = layPhanTu('nutLamMoiVang');
+      nut.disabled = true;
+      nut.textContent = '...';
       try {
-        const res = await fetch('/api/gold/refresh', { method: 'POST' });
-        const data = await res.json();
-        showToast(
-          data.ok ? `Đã cập nhật: ${data.gold.displayText}` : 'Đang dùng giá vàng dự phòng',
-          data.ok ? '#059669' : '#d97706'
-        );
+        const duLieu = await (await fetch('/api/gold/refresh', { method: 'POST' })).json();
+        hienThongBao(duLieu.ok ? `Đã cập nhật: ${duLieu.gold.displayText}` : 'Đang dùng giá vàng dự phòng', duLieu.ok ? '#059669' : '#d97706');
       } catch {
-        showToast('Không thể kết nối máy chủ', '#dc2626');
+        hienThongBao('Không thể kết nối máy chủ', '#dc2626');
       } finally {
-        el.btnRefreshGold.disabled = false;
-        el.btnRefreshGold.textContent = 'Làm mới';
+        nut.disabled = false;
+        nut.textContent = 'Làm mới';
       }
     }
 
-    /** Gan su kien cho cac nut, form va thanh truot */
-    function bindEvents() {
-      el.inputText.addEventListener('input', () => {
-        updateAsciiPreview();
-        ui.mode = 'custom';
-        el.modeButtons.forEach((b) => b.classList.toggle('active', b.dataset.mode === 'custom'));
-      });
+    layPhanTu('oNhapChu').addEventListener('input', () => {
+      capNhatXemTruoc();
+      trangThaiGiaoDien.cheDo = 'custom';
+      cacNutCheDo.forEach((nut) => nut.classList.toggle('active', nut.dataset.mode === 'custom'));
+    });
+    layPhanTu('thanhTocDo').addEventListener('input', () => { layPhanTu('giaTriTocDo').textContent = layPhanTu('thanhTocDo').value; });
+    layPhanTu('thanhDoSang').addEventListener('input', () => { layPhanTu('giaTriDoSang').textContent = layPhanTu('thanhDoSang').value; });
+    cacNutCheDo.forEach((nut) => nut.addEventListener('click', () => {
+      const cheDoMoi = nut.dataset.mode;
+      trangThaiGiaoDien.cheDo = cheDoMoi;
+      trangThaiGiaoDien.nguonLed = 1;
+      guiLenhHienThi({ mode: cheDoMoi, power: 1 }, `Đã chuyển nguồn: ${TEN_CHE_DO[cheDoMoi]}`);
+    }));
+    layPhanTu('nutNguonLed').addEventListener('click', () => {
+      const nguonMoi = trangThaiGiaoDien.nguonLed ? 0 : 1;
+      trangThaiGiaoDien.nguonLed = nguonMoi;
+      guiLenhHienThi({ power: nguonMoi }, nguonMoi ? 'Đã bật đèn LED' : 'Đã tắt đèn LED');
+    });
+    layPhanTu('bieuMauDieuKhien').addEventListener('submit', (suKien) => { suKien.preventDefault(); guiLenhHienThi(); });
+    layPhanTu('nutLamMoiVang').addEventListener('click', lamMoiGiaVang);
 
-      el.rangeSpeed.addEventListener('input', () => { el.valSpeed.textContent = el.rangeSpeed.value; });
-      el.rangeBright.addEventListener('input', () => { el.valBright.textContent = el.rangeBright.value; });
+    const kenhSocket = io();
+    kenhSocket.on('connect', () => { layPhanTu('vienTrangThaiWs').classList.add('ok'); layPhanTu('chuTrangThaiWs').textContent = 'Realtime OK'; });
+    kenhSocket.on('disconnect', () => { layPhanTu('vienTrangThaiWs').classList.remove('ok'); layPhanTu('chuTrangThaiWs').textContent = 'Mất kết nối WS'; });
+    kenhSocket.on('state', capNhatGiaoDien);
+    kenhSocket.on('sensor', capNhatTheCamBien);
+    kenhSocket.on('device', capNhatTheThietBi);
 
-      el.modeButtons.forEach((btn) => {
-        btn.addEventListener('click', () => {
-          const nextMode = btn.dataset.mode;
-          ui.mode = nextMode;
-          ui.power = 1;
-          sendDisplay({ mode: nextMode, power: 1 }, `Đã chuyển nguồn: ${MODE_LABELS[nextMode]}`);
-        });
-      });
-
-      el.btnPower.addEventListener('click', () => {
-        const nextPower = ui.power ? 0 : 1;
-        ui.power = nextPower;
-        sendDisplay({ power: nextPower }, nextPower ? 'Đã bật đèn LED' : 'Đã tắt đèn LED');
-      });
-
-      el.displayForm.addEventListener('submit', (e) => {
-        e.preventDefault();
-        sendDisplay();
-      });
-
-      el.btnRefreshGold.addEventListener('click', refreshGold);
-    }
-
-    /** Khoi tao ket noi Socket.IO cung domain */
-    function initSocket() {
-      const socket = io();
-      socket.on('connect', () => {
-        el.wsPill.classList.add('ok');
-        el.wsText.textContent = 'Realtime OK';
-      });
-      socket.on('disconnect', () => {
-        el.wsPill.classList.remove('ok');
-        el.wsText.textContent = 'Mất kết nối WS';
-      });
-      socket.on('state', renderState);
-      socket.on('sensor', renderSensor);
-      socket.on('device', renderDevice);
-    }
-
-    // Khoi chay ung dung
-    bindEvents();
-    initSocket();
-    fetch('/api/state').then((r) => r.json()).then(renderState).catch(() => {});
+    fetch('/api/state').then((phanHoi) => phanHoi.json()).then(capNhatGiaoDien).catch(() => {});
   </script>
 </body>
 </html>
