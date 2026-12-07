@@ -10,26 +10,48 @@ const {
   insertActivityLog,
 } = require('../db');
 const {
+  VALID_MODES,
+  toFirmwareEffect,
   toAsciiUpper,
   clampInt,
   normalizeEffect,
+  normalizeMode,
   getVietnamTimeParts,
 } = require('../utils/text');
 const { GoldService } = require('./goldService');
 
 const DEVICE_OFFLINE_TIMEOUT_MS = 30000;
 
+const MODE_LABELS = {
+  custom: 'Văn bản tự nhập',
+  temp: 'Nhiệt độ (DHT11)',
+  hum: 'Độ ẩm (DHT11)',
+  gold: 'Giá vàng SJC',
+};
+
 class QuangBaoController {
   constructor(io) {
     this.io = io;
     this.goldService = new GoldService();
 
-    // Nap trang thai cuoi tu SQLite settings
+    // Nap trang thai cuoi tu SQLite settings va chuan hoa mode moi (custom|temp|hum|gold)
     const savedState = getSetting('app_state', DEFAULT_APP_STATE);
-    this.state = { ...DEFAULT_APP_STATE, ...savedState };
+    this.state = {
+      ...DEFAULT_APP_STATE,
+      ...savedState,
+      mode: normalizeMode(savedState?.mode, 'custom'),
+      customText: toAsciiUpper(
+        savedState?.customText || savedState?.manualText || DEFAULT_APP_STATE.customText,
+        100
+      ),
+      effect: normalizeEffect(savedState?.effect, 'SL'),
+      speed: clampInt(savedState?.speed, 1, 100, 55),
+      brightness: clampInt(savedState?.brightness, 0, 15, 8),
+      power: savedState?.power ? 1 : 0,
+    };
 
     const savedAuto = getSetting('auto_config', DEFAULT_AUTO_CONFIG);
-    this.autoConfig = this.mergeAutoConfig(savedAuto);
+    this.autoConfig = { ...DEFAULT_AUTO_CONFIG, ...(savedAuto || {}) };
 
     // Trang thai thiet bi & cam bien realtime
     this.device = {
@@ -48,7 +70,6 @@ class QuangBaoController {
     };
 
     this.lastPublishedCommand = null;
-    this.lastAlertActive = false;
 
     this.topicPrefix = (process.env.MQTT_TOPIC_PREFIX || 'quangbao_esp32s3_duongphu/').replace(/\/?$/, '/');
     this.topics = {
@@ -60,30 +81,10 @@ class QuangBaoController {
 
     this.mqttClient = null;
     this.watchdogTimer = null;
-    this.autoCronJob = null;
     this.goldCronJob = null;
-  }
 
-  mergeAutoConfig(input) {
-    const base = JSON.parse(JSON.stringify(DEFAULT_AUTO_CONFIG));
-    if (!input || typeof input !== 'object') return base;
-
-    const merged = {
-      ...base,
-      ...input,
-      greetings: {
-        morning: { ...base.greetings.morning, ...(input.greetings?.morning || {}) },
-        noon: { ...base.greetings.noon, ...(input.greetings?.noon || {}) },
-        afternoon: { ...base.greetings.afternoon, ...(input.greetings?.afternoon || {}) },
-        evening: { ...base.greetings.evening, ...(input.greetings?.evening || {}) },
-      },
-      autoScenarios:
-        Array.isArray(input.autoScenarios) && input.autoScenarios.length > 0
-          ? input.autoScenarios
-          : base.autoScenarios,
-    };
-
-    return merged;
+    // Dong bo displayText theo mode hien tai khi khoi dong
+    this.state.displayText = this.resolveDisplayText(this.state.mode, this.state.customText);
   }
 
   async start() {
@@ -92,16 +93,47 @@ class QuangBaoController {
     this.startCronJobs();
 
     // Cap nhat gia vang ngay khi khoi dong (khong chan khoi dong server)
-    this.refreshGold(false).catch((err) => {
+    this.refreshGold(true).catch((err) => {
       console.warn('[GOLD] Loi cap nhat gia vang luc khoi dong:', err.message);
     });
   }
 
   stop() {
     if (this.watchdogTimer) clearInterval(this.watchdogTimer);
-    if (this.autoCronJob) this.autoCronJob.stop();
     if (this.goldCronJob) this.goldCronJob.stop();
     if (this.mqttClient) this.mqttClient.end(true);
+  }
+
+  // ==========================================================================
+  // TAO CHUOI HIEN THI THEO 4 CHE DO: custom | temp | hum | gold
+  // ==========================================================================
+
+  resolveDisplayText(mode = this.state.mode, customText = this.state.customText) {
+    const cleanMode = normalizeMode(mode, 'custom');
+    if (cleanMode === 'temp') {
+      if (this.sensor.temp !== null && Number.isFinite(this.sensor.temp)) {
+        return toAsciiUpper(`NHIET DO: ${this.sensor.temp.toFixed(1)}C`, 100);
+      }
+      return 'NHIET DO: --.-C';
+    }
+
+    if (cleanMode === 'hum') {
+      if (this.sensor.hum !== null && Number.isFinite(this.sensor.hum)) {
+        return toAsciiUpper(`DO AM: ${this.sensor.hum.toFixed(1)}%`, 100);
+      }
+      return 'DO AM: --.-%';
+    }
+
+    if (cleanMode === 'gold') {
+      const gold = this.goldService.getCurrent();
+      if (gold && gold.displayText) {
+        return toAsciiUpper(`GIA VANG ${gold.displayText}`, 100);
+      }
+      return 'GIA VANG: DANG CAP NHAT';
+    }
+
+    const txt = toAsciiUpper(customText, 100);
+    return txt || 'XIN CHAO';
   }
 
   // ==========================================================================
@@ -223,18 +255,27 @@ class QuangBaoController {
 
     this.io.emit('sensor', this.sensor);
 
-    // Neu dang o che do AUTO va tinh trang vuot nguong nhiet do thay doi -> cap nhat ngay
-    if (this.state.mode === 'AUTO') {
-      const alertNow = this.sensor.temp >= Number(this.autoConfig.tempThreshold);
-      if (alertNow !== this.lastAlertActive) {
-        this.lastAlertActive = alertNow;
-        this.evaluateAutoDisplay({
-          source: 'AUTO',
-          note: alertNow
-            ? `Cảnh báo nhiệt độ cao (${this.sensor.temp}°C >= ${this.autoConfig.tempThreshold}°C)`
-            : `Nhiệt độ trở về bình thường (${this.sensor.temp}°C)`,
-        });
+    // Khi o che do temp hoac hum: moi khi DHT11 gui gia tri moi tu MQTT len,
+    // Backend tu dong gui chuoi cap nhat moi xuong ESP32
+    if (this.state.mode === 'temp' || this.state.mode === 'hum') {
+      const nextText = this.resolveDisplayText(this.state.mode);
+      const changed = nextText !== this.state.displayText;
+      this.state.displayText = nextText;
+      this.persistState();
+
+      // Luon gui lenh cap nhat xuong ESP32 khi nhan du lieu cam bien o che do temp/hum
+      this.publishCurrentCommand();
+
+      if (changed) {
+        const note =
+          this.state.mode === 'temp'
+            ? `Tự động cập nhật nhiệt độ DHT11 (${this.sensor.temp.toFixed(1)}°C)`
+            : `Tự động cập nhật độ ẩm DHT11 (${this.sensor.hum.toFixed(1)}%)`;
+        const log = this.recordLog('AUTO', note);
+        this.io.emit('log', log);
       }
+
+      this.emitState();
     }
   }
 
@@ -250,71 +291,52 @@ class QuangBaoController {
     console.log(`[BUTTON] Nhan su kien nut cung: ${action}`);
 
     if (action === 'TOGGLE_MODE') {
-      const nextMode = this.state.mode === 'MANUAL' ? 'AUTO' : 'MANUAL';
-      this.switchMode(nextMode, 'HARDWARE_BUTTON', 'Nút D5: Chuyển chế độ Manual/Auto');
+      const currIdx = VALID_MODES.indexOf(this.state.mode);
+      const nextMode = VALID_MODES[(currIdx + 1) % VALID_MODES.length];
+      this.applyDisplayControl(
+        { mode: nextMode, power: 1 },
+        'HARDWARE_BUTTON',
+        `Nút D5: Chuyển nguồn hiển thị -> ${MODE_LABELS[nextMode]}`
+      );
       return;
     }
 
     if (action === 'TOGGLE_POWER') {
       const nextPower = this.state.power ? 0 : 1;
-      this.state.power = nextPower;
-      this.persistState();
-      this.publishCurrentCommand();
-      const log = this.recordLog('HARDWARE_BUTTON', nextPower ? 'Nút D6 (giữ): Bật màn hình' : 'Nút D6 (giữ): Tắt màn hình');
-      this.emitState();
-      this.io.emit('log', log);
+      this.applyDisplayControl(
+        { power: nextPower },
+        'HARDWARE_BUTTON',
+        nextPower ? 'Nút D6 (giữ): Bật màn hình LED' : 'Nút D6 (giữ): Tắt màn hình LED'
+      );
       return;
     }
 
     if (action === 'NEXT_SCENARIO') {
-      if (this.state.mode === 'MANUAL') {
-        const scenarios = listScenarios();
-        if (scenarios.length === 0) return;
+      const scenarios = listScenarios();
+      if (scenarios.length === 0) return;
 
-        const nextIdx = (Number(this.state.manualScenarioIndex || 0) + 1) % scenarios.length;
-        const sc = scenarios[nextIdx];
-        this.state.manualScenarioIndex = nextIdx;
-        this.state.activeScenarioId = sc.id;
-        this.state.manualText = toAsciiUpper(sc.text, 100);
-        this.state.manualEffect = normalizeEffect(sc.effect, 'SL');
-        this.state.manualSpeed = clampInt(sc.speed, 1, 100, 50);
-        this.state.manualBrightness = clampInt(sc.brightness, 0, 15, 8);
-        this.state.displayText = this.state.manualText;
-        this.state.effect = this.state.manualEffect;
-        this.state.speed = this.state.manualSpeed;
-        this.state.brightness = this.state.manualBrightness;
-        this.state.power = 1;
+      const nextIdx = (Number(this.state.manualScenarioIndex || 0) + 1) % scenarios.length;
+      const sc = scenarios[nextIdx];
+      this.state.manualScenarioIndex = nextIdx;
+      this.state.activeScenarioId = sc.id;
 
-        this.persistState();
-        this.publishCurrentCommand();
-        const log = this.recordLog('HARDWARE_BUTTON', `Nút D6: Chuyển kịch bản Manual -> ${sc.name}`);
-        this.emitState();
-        this.io.emit('log', log);
-      } else {
-        // AUTO mode: chuyen vong tron qua danh sach kich ban Auto
-        const autoScenarios = this.autoConfig.autoScenarios || [];
-        if (autoScenarios.length === 0) return;
-
-        const nextIdx = (Number(this.state.autoScenarioIndex || 0) + 1) % autoScenarios.length;
-        const sc = autoScenarios[nextIdx];
-        this.state.autoScenarioIndex = nextIdx;
-        this.autoConfig.showGreeting = Boolean(sc.showGreeting);
-        this.autoConfig.showTime = Boolean(sc.showTime);
-        this.autoConfig.showEnv = Boolean(sc.showEnv);
-        this.autoConfig.showGold = Boolean(sc.showGold);
-        setSetting('auto_config', this.autoConfig);
-
-        this.evaluateAutoDisplay({
-          source: 'HARDWARE_BUTTON',
-          force: true,
-          note: `Nút D6: Chuyển kịch bản Auto -> ${sc.name}`,
-        });
-      }
+      this.applyDisplayControl(
+        {
+          mode: 'custom',
+          text: sc.text,
+          effect: sc.effect,
+          speed: sc.speed,
+          brightness: sc.brightness,
+          power: 1,
+        },
+        'HARDWARE_BUTTON',
+        `Nút D6: Chuyển kịch bản -> ${sc.name}`
+      );
     }
   }
 
   // ==========================================================================
-  // WATCHDOG & CRON JOBS
+  // WATCHDOG & CRON CAP NHAT GIA VANG
   // ==========================================================================
 
   startWatchdog() {
@@ -332,7 +354,7 @@ class QuangBaoController {
   }
 
   startCronJobs() {
-    // Cap nhat gia vang moi 15 phut
+    // Cap nhat gia vang SJC moi 15 phut
     this.goldCronJob = cron.schedule(
       '*/15 * * * *',
       () => {
@@ -342,148 +364,22 @@ class QuangBaoController {
       },
       { timezone: process.env.TIMEZONE || 'Asia/Ho_Chi_Minh' }
     );
-
-    // Kiem tra chuoi Auto moi phut (chi publish + ghi log khi chuoi/trang thai thuc su thay doi)
-    this.autoCronJob = cron.schedule(
-      '* * * * *',
-      () => {
-        if (this.state.mode === 'AUTO') {
-          this.evaluateAutoDisplay({
-            source: 'AUTO',
-            force: false,
-            note: 'Cập nhật tự động theo phút',
-          });
-        }
-      },
-      { timezone: process.env.TIMEZONE || 'Asia/Ho_Chi_Minh' }
-    );
   }
 
   // ==========================================================================
-  // LOGIC TAO CHUOI AUTO
+  // DIEU KHIEN CHUAN HOA: mode (custom|temp|hum|gold), text, speed, brightness, effect, power
   // ==========================================================================
 
-  isHourInRange(hour, startHour, endHour) {
-    if (startHour === endHour) return true;
-    if (startHour < endHour) {
-      return hour >= startHour && hour < endHour;
-    }
-    // Khung gio vuot qua 0h (vi du 18 -> 5)
-    return hour >= startHour || hour < endHour;
-  }
+  applyDisplayControl(payload = {}, source = 'WEB', customNote = null) {
+    let baseText = this.state.customText;
+    let baseEffect = this.state.effect;
+    let baseSpeed = this.state.speed;
+    let baseBrightness = this.state.brightness;
+    let basePower = this.state.power;
+    let baseMode = this.state.mode;
+    let note = customNote;
 
-  getGreetingForHour(hour, config = this.autoConfig) {
-    const g = config.greetings || DEFAULT_AUTO_CONFIG.greetings;
-    const order = ['morning', 'noon', 'afternoon', 'evening'];
-    for (const slot of order) {
-      const item = g[slot];
-      if (item && this.isHourInRange(hour, Number(item.startHour), Number(item.endHour))) {
-        return toAsciiUpper(item.text || '', 40);
-      }
-    }
-    return 'XIN CHAO';
-  }
-
-  buildAutoDisplay(config = this.autoConfig) {
-    const timeParts = getVietnamTimeParts();
-    const parts = [];
-
-    if (config.showGreeting) {
-      const greeting = this.getGreetingForHour(timeParts.hour, config);
-      if (greeting) parts.push(greeting);
-    }
-
-    if (config.showTime) {
-      // Gio dang HH:MM, KHONG hien thi giay
-      parts.push(timeParts.hhmm);
-    }
-
-    if (config.showEnv) {
-      if (this.sensor.temp !== null && this.sensor.hum !== null) {
-        parts.push(`${this.sensor.temp.toFixed(1)}C ${Math.round(this.sensor.hum)}%`);
-      } else {
-        parts.push('--C --%');
-      }
-    }
-
-    if (config.showGold) {
-      const gold = this.goldService.getCurrent();
-      if (gold && gold.displayText) {
-        parts.push(gold.displayText);
-      }
-    }
-
-    let text = parts.join(' - ');
-    if (!text) text = timeParts.hhmm;
-
-    let effect = normalizeEffect(config.effect, 'SL');
-    let speed = clampInt(config.speed, 1, 100, 50);
-    const brightness = clampInt(config.brightness, 0, 15, 8);
-
-    const isAlert =
-      this.sensor.temp !== null &&
-      Number.isFinite(Number(config.tempThreshold)) &&
-      this.sensor.temp >= Number(config.tempThreshold);
-
-    if (isAlert) {
-      const alertPrefix = toAsciiUpper(config.alertText || 'CANH BAO NHIET DO CAO!', 45);
-      text = `${alertPrefix} ${text}`;
-      effect = normalizeEffect(config.alertEffect, 'WP');
-      speed = clampInt(config.alertSpeed, 1, 100, 80);
-    }
-
-    return {
-      text: toAsciiUpper(text, 100),
-      effect,
-      speed,
-      brightness,
-      isAlert,
-    };
-  }
-
-  evaluateAutoDisplay({ source = 'AUTO', force = false, note = 'Cập nhật Auto' } = {}) {
-    const built = this.buildAutoDisplay(this.autoConfig);
-    this.lastAlertActive = built.isAlert;
-
-    const changed =
-      force ||
-      this.state.displayText !== built.text ||
-      this.state.effect !== built.effect ||
-      this.state.speed !== built.speed ||
-      this.state.brightness !== built.brightness;
-
-    if (!changed) {
-      return { changed: false, state: this.getFullState() };
-    }
-
-    this.state.displayText = built.text;
-    this.state.effect = built.effect;
-    this.state.speed = built.speed;
-    this.state.brightness = built.brightness;
-
-    this.persistState();
-    const cmd = this.publishCurrentCommand();
-    const log = this.recordLog(source, note);
-    this.emitState();
-    this.io.emit('log', log);
-
-    return { changed: true, command: cmd, log, state: this.getFullState() };
-  }
-
-  // ==========================================================================
-  // DIEU KHIEN TU WEB API
-  // ==========================================================================
-
-  applyManualControl(payload = {}) {
-    let base = {
-      power: this.state.power,
-      text: this.state.manualText,
-      effect: this.state.manualEffect,
-      speed: this.state.manualSpeed,
-      brightness: this.state.manualBrightness,
-    };
-    let note = 'Điều khiển Manual từ Web';
-
+    // Ho tro chon scenario_id neu goi tu API cu
     if (payload.scenario_id !== undefined && payload.scenario_id !== null && payload.scenario_id !== '') {
       const sc = getScenarioById(payload.scenario_id);
       if (!sc) {
@@ -491,181 +387,92 @@ class QuangBaoController {
         err.statusCode = 404;
         throw err;
       }
-      base = {
-        ...base,
-        text: sc.text,
-        effect: sc.effect,
-        speed: sc.speed,
-        brightness: sc.brightness,
-      };
+      baseMode = 'custom';
+      baseText = sc.text;
+      baseEffect = sc.effect;
+      baseSpeed = sc.speed;
+      baseBrightness = sc.brightness;
       this.state.activeScenarioId = sc.id;
-      const all = listScenarios();
-      const idx = all.findIndex((item) => item.id === sc.id);
-      if (idx >= 0) this.state.manualScenarioIndex = idx;
-      note = `Áp dụng kịch bản: ${sc.name}`;
+      if (!note) note = `Áp dụng kịch bản: ${sc.name}`;
     }
 
-    const power = payload.power !== undefined ? (Number(payload.power) ? 1 : 0) : base.power;
-    const rawText = payload.text !== undefined ? payload.text : base.text;
-    const normalizedText = toAsciiUpper(rawText, 100);
-    const effect = payload.effect !== undefined ? normalizeEffect(payload.effect, base.effect) : base.effect;
-    const speed = payload.speed !== undefined ? clampInt(payload.speed, 1, 100, base.speed) : base.speed;
+    const mode = payload.mode !== undefined ? normalizeMode(payload.mode, baseMode) : baseMode;
+    const power = payload.power !== undefined ? (Number(payload.power) ? 1 : 0) : basePower;
+    const customText =
+      payload.text !== undefined ? toAsciiUpper(payload.text, 100) || 'XIN CHAO' : baseText;
+    const effect =
+      payload.effect !== undefined ? normalizeEffect(payload.effect, baseEffect) : baseEffect;
+    const speed =
+      payload.speed !== undefined ? clampInt(payload.speed, 1, 100, baseSpeed) : baseSpeed;
     const brightness =
-      payload.brightness !== undefined ? clampInt(payload.brightness, 0, 15, base.brightness) : base.brightness;
+      payload.brightness !== undefined
+        ? clampInt(payload.brightness, 0, 15, baseBrightness)
+        : baseBrightness;
 
-    this.state.mode = 'MANUAL';
+    const displayText = this.resolveDisplayText(mode, customText);
+
+    this.state.mode = mode;
     this.state.power = power;
-    this.state.manualText = normalizedText;
-    this.state.manualEffect = effect;
-    this.state.manualSpeed = speed;
-    this.state.manualBrightness = brightness;
-
-    this.state.displayText = normalizedText;
+    this.state.customText = customText;
+    this.state.manualText = customText;
+    this.state.displayText = displayText;
     this.state.effect = effect;
     this.state.speed = speed;
     this.state.brightness = brightness;
 
+    if (!note) {
+      if (power === 0) {
+        note = 'Tắt màn hình LED từ Web';
+      } else {
+        note = `Hiển thị [${MODE_LABELS[mode] || mode}] (${effect}, S:${speed}, B:${brightness})`;
+      }
+    }
+
     this.persistState();
     const command = this.publishCurrentCommand();
-    const log = this.recordLog('WEB', note);
+    const log = this.recordLog(source, note);
     this.emitState();
     this.io.emit('log', log);
 
     return { command, log, state: this.getFullState() };
   }
 
+  // Tuong thich API cu /api/manual
+  applyManualControl(payload = {}) {
+    return this.applyDisplayControl({ ...payload, mode: payload.mode || 'custom' }, 'WEB');
+  }
+
+  // Tuong thich API cu /api/mode
   switchMode(mode, source = 'WEB', note = null) {
-    const targetMode = String(mode || '').toUpperCase();
-    if (!['MANUAL', 'AUTO'].includes(targetMode)) {
-      const err = new Error('Chế độ không hợp lệ (chỉ nhận MANUAL hoặc AUTO)');
+    const normalized = normalizeMode(mode, null);
+    if (!normalized) {
+      const err = new Error('Chế độ không hợp lệ (chỉ nhận custom, temp, hum, gold)');
       err.statusCode = 400;
       throw err;
     }
-
-    this.state.mode = targetMode;
-
-    if (targetMode === 'AUTO') {
-      const result = this.evaluateAutoDisplay({
-        source,
-        force: true,
-        note: note || 'Chuyển sang chế độ Tự động (Auto)',
-      });
-      return result;
-    }
-
-    // Chuyen ve MANUAL: khoi phuc noi dung Manual gan nhat
-    this.state.displayText = this.state.manualText;
-    this.state.effect = this.state.manualEffect;
-    this.state.speed = this.state.manualSpeed;
-    this.state.brightness = this.state.manualBrightness;
-
-    this.persistState();
-    const command = this.publishCurrentCommand();
-    const log = this.recordLog(source, note || 'Chuyển sang chế độ Thủ công (Manual)');
-    this.emitState();
-    this.io.emit('log', log);
-
-    return { command, log, state: this.getFullState() };
+    return this.applyDisplayControl(
+      { mode: normalized },
+      source,
+      note || `Chuyển nguồn hiển thị -> ${MODE_LABELS[normalized]}`
+    );
   }
 
-  updateAutoConfig(payload = {}) {
-    const validated = this.validateAutoConfig(payload);
-    this.autoConfig = validated;
-    setSetting('auto_config', this.autoConfig);
-
-    if (payload.activate === true) {
-      this.state.mode = 'AUTO';
-    }
-
-    let result = { changed: false };
-    if (this.state.mode === 'AUTO') {
-      result = this.evaluateAutoDisplay({
-        source: 'WEB',
-        force: true,
-        note: 'Cập nhật cấu hình chế độ Tự động (Auto)',
-      });
-    } else {
-      this.emitState();
-    }
-
-    return {
-      autoConfig: this.autoConfig,
-      preview: this.buildAutoDisplay(this.autoConfig),
-      applied: this.state.mode === 'AUTO',
-      command: result.command || null,
-      state: this.getFullState(),
-    };
-  }
-
-  validateAutoConfig(payload) {
-    const next = this.mergeAutoConfig(this.autoConfig);
-
-    const slots = ['morning', 'noon', 'afternoon', 'evening'];
-    if (payload.greetings && typeof payload.greetings === 'object') {
-      for (const slot of slots) {
-        const incoming = payload.greetings[slot];
-        if (!incoming) continue;
-        const startHour = clampInt(incoming.startHour, 0, 23, next.greetings[slot].startHour);
-        const endHour = clampInt(incoming.endHour, 0, 23, next.greetings[slot].endHour);
-        const text = toAsciiUpper(incoming.text ?? next.greetings[slot].text, 40);
-        if (!text) {
-          const err = new Error(`Lời chào khung giờ ${slot} không được rỗng`);
-          err.statusCode = 400;
-          throw err;
-        }
-        next.greetings[slot] = { startHour, endHour, text };
-      }
-    }
-
-    if (payload.showGreeting !== undefined) next.showGreeting = Boolean(payload.showGreeting);
-    if (payload.showTime !== undefined) next.showTime = Boolean(payload.showTime);
-    if (payload.showEnv !== undefined) next.showEnv = Boolean(payload.showEnv);
-    if (payload.showGold !== undefined) next.showGold = Boolean(payload.showGold);
-
-    if (payload.tempThreshold !== undefined) {
-      const t = Number(payload.tempThreshold);
-      if (!Number.isFinite(t) || t < 0 || t > 80) {
-        const err = new Error('Ngưỡng nhiệt độ cảnh báo phải từ 0 đến 80°C');
-        err.statusCode = 400;
-        throw err;
-      }
-      next.tempThreshold = Math.round(t * 10) / 10;
-    }
-
-    if (payload.alertText !== undefined) {
-      next.alertText = toAsciiUpper(payload.alertText, 45) || 'CANH BAO NHIET DO CAO!';
-    }
-    if (payload.alertEffect !== undefined) {
-      next.alertEffect = normalizeEffect(payload.alertEffect, next.alertEffect);
-    }
-    if (payload.alertSpeed !== undefined) {
-      next.alertSpeed = clampInt(payload.alertSpeed, 1, 100, next.alertSpeed);
-    }
-    if (payload.effect !== undefined) {
-      next.effect = normalizeEffect(payload.effect, next.effect);
-    }
-    if (payload.speed !== undefined) {
-      next.speed = clampInt(payload.speed, 1, 100, next.speed);
-    }
-    if (payload.brightness !== undefined) {
-      next.brightness = clampInt(payload.brightness, 0, 15, next.brightness);
-    }
-
-    return next;
-  }
-
-  async refreshGold(triggerAutoUpdate = true) {
+  async refreshGold(triggerUpdate = true) {
     const result = await this.goldService.refresh();
-    this.emitState();
 
-    if (triggerAutoUpdate && this.state.mode === 'AUTO') {
-      this.evaluateAutoDisplay({
-        source: 'AUTO',
-        force: false,
-        note: `Cập nhật giá vàng (${result.gold.displayText})`,
-      });
+    if (triggerUpdate && this.state.mode === 'gold') {
+      const nextText = this.resolveDisplayText('gold');
+      const changed = nextText !== this.state.displayText;
+      this.state.displayText = nextText;
+      this.persistState();
+      if (changed) {
+        this.publishCurrentCommand();
+        const log = this.recordLog('AUTO', `Cập nhật giá vàng SJC (${result.gold.displayText})`);
+        this.io.emit('log', log);
+      }
     }
 
+    this.emitState();
     return result;
   }
 
@@ -677,8 +484,8 @@ class QuangBaoController {
     return {
       p: this.state.power ? 1 : 0,
       t: toAsciiUpper(this.state.displayText, 100),
-      e: normalizeEffect(this.state.effect, 'SL'),
-      s: clampInt(this.state.speed, 1, 100, 50),
+      e: toFirmwareEffect(this.state.effect),
+      s: clampInt(this.state.speed, 1, 100, 55),
       b: clampInt(this.state.brightness, 0, 15, 8),
     };
   }
@@ -722,20 +529,11 @@ class QuangBaoController {
     return {
       mode: this.state.mode,
       power: this.state.power,
+      text: this.state.customText,
       displayText: this.state.displayText,
       effect: this.state.effect,
       speed: this.state.speed,
       brightness: this.state.brightness,
-      manual: {
-        text: this.state.manualText,
-        effect: this.state.manualEffect,
-        speed: this.state.manualSpeed,
-        brightness: this.state.manualBrightness,
-        activeScenarioId: this.state.activeScenarioId,
-      },
-      autoConfig: this.autoConfig,
-      autoPreview: this.buildAutoDisplay(this.autoConfig),
-      autoScenarioIndex: this.state.autoScenarioIndex || 0,
       device: this.device,
       sensor: this.sensor,
       gold: this.goldService.getCurrent(),

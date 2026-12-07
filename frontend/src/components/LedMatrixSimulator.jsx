@@ -7,19 +7,18 @@ const COLS = 32;
 
 function speedToStepMs(speed) {
   const s = Math.max(1, Math.min(100, Number(speed) || 50));
-  // Anh xa giong Arduino: map(s, 1, 100, 200, 15)
   return Math.round(200 - ((s - 1) * (200 - 15)) / 99);
 }
 
 /**
- * Khung mo phong ma tran LED 8x32 (4 module MAX7219 8x8)
- * Ho tro day du 6 hieu ung: SL, SR, ST, FD, WP, OP + toc do (1..100) + do sang (0..15) + nguon
+ * Khung mo phong ma tran LED 8x32 (4 module MAX7219 8x8), chuan font 5x7
+ * Ho tro: SL (Cuon trai), SR (Cuon phai), PR/ST (Dung yen), BL/FD (Nhap nhay/Mo dan), WP, OP
  */
 export default function LedMatrixSimulator({
   power = 1,
   text = '',
   effect = 'SL',
-  speed = 50,
+  speed = 55,
   brightness = 8,
   commandJson = '',
 }) {
@@ -33,9 +32,11 @@ export default function LedMatrixSimulator({
     const textCols = textToColumns(text || ' ');
     const textWidth = textCols.length;
     const stepMs = speedToStepMs(speed);
-    const baseIntensity = Math.max(0.18, 0.22 + (Math.max(0, Math.min(15, Number(brightness) || 0)) / 15) * 0.78);
+    const baseIntensity = Math.max(
+      0.18,
+      0.22 + (Math.max(0, Math.min(15, Number(brightness) || 0)) / 15) * 0.78
+    );
 
-    // Tao khung tinh can giua cho cac hieu ung ST / FD / WP / OP
     const centeredFrame = new Uint8Array(COLS);
     if (textWidth <= COLS) {
       const startCol = Math.floor((COLS - textWidth) / 2);
@@ -43,7 +44,6 @@ export default function LedMatrixSimulator({
         centeredFrame[startCol + i] = textCols[i];
       }
     } else {
-      // Neu chu dai hon 32 cot, lay phan giua (hoac dau chu) de hien thi
       for (let i = 0; i < COLS; i++) {
         centeredFrame[i] = textCols[i];
       }
@@ -58,11 +58,9 @@ export default function LedMatrixSimulator({
       const cellH = (h - padY * 2) / ROWS;
       const radius = Math.min(cellW, cellH) * 0.37;
 
-      // Nen den khung quang bao
       ctx.fillStyle = '#0b1017';
       ctx.fillRect(0, 0, w, h);
 
-      // Duong chia nhe giua 4 module 8x8
       ctx.strokeStyle = 'rgba(148, 163, 184, 0.14)';
       ctx.lineWidth = 1;
       for (let m = 1; m < 4; m++) {
@@ -80,12 +78,9 @@ export default function LedMatrixSimulator({
         for (let row = 0; row < ROWS; row++) {
           const cx = padX + (col + 0.5) * cellW;
           const cy = padY + (row + 0.5) * cellH;
-          // Font 5x7 nam o hang 0..6 (can giua tren 8 hang -> dich xuong hang 1..7 hoac 0..6)
-          const bitRow = row;
-          const isLit = bitRow < 7 && ((colBits >> bitRow) & 1) === 1 && effectiveAlpha > 0.02;
+          const isLit = row < 7 && ((colBits >> row) & 1) === 1 && effectiveAlpha > 0.02;
 
           if (isLit) {
-            // Hieu ung phat sang LED do quang bao
             const glow = ctx.createRadialGradient(cx, cy, radius * 0.2, cx, cy, radius * 2.1);
             glow.addColorStop(0, `rgba(255, 82, 82, ${0.95 * effectiveAlpha})`);
             glow.addColorStop(0.45, `rgba(239, 68, 68, ${0.48 * effectiveAlpha})`);
@@ -95,12 +90,13 @@ export default function LedMatrixSimulator({
             ctx.arc(cx, cy, radius * 2.1, 0, Math.PI * 2);
             ctx.fill();
 
-            ctx.fillStyle = `rgba(255, ${Math.round(90 + 115 * effectiveAlpha)}, ${Math.round(70 + 85 * effectiveAlpha)}, ${effectiveAlpha})`;
+            ctx.fillStyle = `rgba(255, ${Math.round(90 + 115 * effectiveAlpha)}, ${Math.round(
+              70 + 85 * effectiveAlpha
+            )}, ${effectiveAlpha})`;
             ctx.beginPath();
             ctx.arc(cx, cy, radius, 0, Math.PI * 2);
             ctx.fill();
           } else {
-            // Bong LED tat
             ctx.fillStyle = '#1d2633';
             ctx.beginPath();
             ctx.arc(cx, cy, radius * 0.92, 0, Math.PI * 2);
@@ -123,14 +119,13 @@ export default function LedMatrixSimulator({
       const frame = new Uint8Array(COLS);
       let alpha = 1;
 
-      if (effect === 'ST') {
+      if (effect === 'PR' || effect === 'ST') {
         frame.set(centeredFrame);
         drawMatrix(frame, 1);
-        return; // Dung yen khong can loop lien tuc
+        return;
       }
 
       if (effect === 'SL') {
-        // Cuon trai: text di tu phai sang trai
         const totalSteps = textWidth + COLS;
         const step = Math.floor(elapsed / stepMs) % totalSteps;
         for (let col = 0; col < COLS; col++) {
@@ -140,7 +135,6 @@ export default function LedMatrixSimulator({
           }
         }
       } else if (effect === 'SR') {
-        // Cuon phai: text di tu trai sang phai
         const totalSteps = textWidth + COLS;
         const step = Math.floor(elapsed / stepMs) % totalSteps;
         for (let col = 0; col < COLS; col++) {
@@ -149,25 +143,24 @@ export default function LedMatrixSimulator({
             frame[col] = textCols[textIdx];
           }
         }
+      } else if (effect === 'BL') {
+        // Nhap nhay (Blink): chu ky nhanh/cham phu thuoc speed
+        const blinkHalfMs = Math.max(180, stepMs * 6);
+        const isOn = Math.floor(elapsed / blinkHalfMs) % 2 === 0;
+        frame.set(centeredFrame);
+        alpha = isOn ? 1 : 0.08;
       } else if (effect === 'FD') {
-        // Mo dan: sang dan -> giu 1.2s -> mo dan -> tat ngan
         const fadeDur = Math.max(400, stepMs * 14);
-        const holdDur = 1200;
-        const offDur = 250;
+        const holdDur = 1000;
+        const offDur = 220;
         const cycle = fadeDur + holdDur + fadeDur + offDur;
         const t = elapsed % cycle;
         frame.set(centeredFrame);
-        if (t < fadeDur) {
-          alpha = t / fadeDur;
-        } else if (t < fadeDur + holdDur) {
-          alpha = 1;
-        } else if (t < fadeDur * 2 + holdDur) {
-          alpha = 1 - (t - fadeDur - holdDur) / fadeDur;
-        } else {
-          alpha = 0;
-        }
+        if (t < fadeDur) alpha = t / fadeDur;
+        else if (t < fadeDur + holdDur) alpha = 1;
+        else if (t < fadeDur * 2 + holdDur) alpha = 1 - (t - fadeDur - holdDur) / fadeDur;
+        else alpha = 0;
       } else if (effect === 'WP') {
-        // Quet: hien dan tu trai sang phai -> giu -> quet an tu trai sang phai
         const holdSteps = Math.max(8, Math.round(1200 / stepMs));
         const totalSteps = COLS + holdSteps + COLS + 4;
         const step = Math.floor(elapsed / stepMs) % totalSteps;
@@ -180,7 +173,6 @@ export default function LedMatrixSimulator({
           for (let c = hideUpTo + 1; c < COLS; c++) frame[c] = centeredFrame[c];
         }
       } else if (effect === 'OP') {
-        // Mo ra tu giua -> giu -> dong vao giua
         const half = COLS / 2;
         const holdSteps = Math.max(8, Math.round(1200 / stepMs));
         const totalSteps = half + holdSteps + half + 4;
@@ -213,7 +205,7 @@ export default function LedMatrixSimulator({
     <div className="led-sim-card">
       <div className="led-sim-header">
         <div>
-          <span className="led-sim-title">Mô phỏng ma trận LED 8×32 (MAX7219 4-in-1)</span>
+          <span className="led-sim-title">Mô phỏng ma trận LED 8×32 (Font 5×7)</span>
           <span className="led-sim-meta">
             Hiệu ứng: <strong>{EFFECT_MAP[effect] || effect}</strong> · Tốc độ: <strong>{speed}</strong> · Độ sáng:{' '}
             <strong>{brightness}/15</strong> · Nguồn:{' '}

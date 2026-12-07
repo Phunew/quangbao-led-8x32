@@ -9,7 +9,7 @@ const {
   getStats,
 } = require('../db');
 const {
-  VALID_EFFECTS,
+  DEMO_EFFECTS,
   EFFECT_LABELS,
   toAsciiUpper,
   clampInt,
@@ -29,6 +29,7 @@ function createApiRouter(controller) {
       mqttConnected: st.device.mqttConnected,
       deviceOnline: st.device.online,
       mode: st.mode,
+      power: st.power,
     });
   });
 
@@ -36,11 +37,24 @@ function createApiRouter(controller) {
   router.get('/state', (req, res) => {
     res.json({
       ...controller.getFullState(),
-      effects: VALID_EFFECTS.map((code) => ({ code, label: EFFECT_LABELS[code] })),
+      effects: DEMO_EFFECTS.map((code) => ({ code, label: EFFECT_LABELS[code] })),
     });
   });
 
-  // --- Chuyen che do MANUAL / AUTO ---
+  // --- API lenh demo chuan hoa: mode (custom|temp|hum|gold), text, speed, brightness, effect, power ---
+  const handleDisplayCommand = (req, res, next) => {
+    try {
+      const result = controller.applyDisplayControl(req.body || {}, 'WEB');
+      res.json({ ok: true, ...result });
+    } catch (err) {
+      next(err);
+    }
+  };
+
+  router.post('/display', handleDisplayCommand);
+  router.post('/control', handleDisplayCommand);
+
+  // --- Tuong thich endpoint cu ---
   router.post('/mode', (req, res, next) => {
     try {
       const { mode } = req.body || {};
@@ -51,7 +65,6 @@ function createApiRouter(controller) {
     }
   });
 
-  // --- Dieu khien Manual ---
   router.post('/manual', (req, res, next) => {
     try {
       const result = controller.applyManualControl(req.body || {});
@@ -61,25 +74,7 @@ function createApiRouter(controller) {
     }
   });
 
-  // --- Cau hinh Auto ---
-  router.get('/auto-config', (req, res) => {
-    const st = controller.getFullState();
-    res.json({
-      autoConfig: st.autoConfig,
-      preview: st.autoPreview,
-    });
-  });
-
-  router.post('/auto-config', (req, res, next) => {
-    try {
-      const result = controller.updateAutoConfig(req.body || {});
-      res.json({ ok: true, ...result });
-    } catch (err) {
-      next(err);
-    }
-  });
-
-  // --- Cap nhat gia vang thu cong ---
+  // --- Cap nhat gia vang SJC thu cong ---
   router.post('/gold/refresh', async (req, res, next) => {
     try {
       const result = await controller.refreshGold(true);
@@ -99,13 +94,8 @@ function createApiRouter(controller) {
       const { name, text, effect, speed, brightness } = req.body || {};
       const cleanName = String(name || '').trim();
       const cleanText = toAsciiUpper(text || '', 100);
-      if (!cleanName) {
-        const err = new Error('Tên kịch bản không được để trống');
-        err.statusCode = 400;
-        throw err;
-      }
-      if (!cleanText) {
-        const err = new Error('Nội dung hiển thị không được để trống');
+      if (!cleanName || !cleanText) {
+        const err = new Error('Tên và nội dung kịch bản không được để trống');
         err.statusCode = 400;
         throw err;
       }

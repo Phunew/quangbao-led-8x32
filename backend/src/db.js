@@ -84,13 +84,14 @@ const DEFAULT_AUTO_CONFIG = {
 };
 
 const DEFAULT_APP_STATE = {
-  mode: 'MANUAL',
+  mode: 'custom',
   power: 1,
-  manualText: 'CHAO MUNG QUY KHACH DEN VOI CUA HANG',
+  customText: 'XIN CHAO QUANG BAO LED 8X32',
+  manualText: 'XIN CHAO QUANG BAO LED 8X32',
   manualEffect: 'SL',
   manualSpeed: 55,
   manualBrightness: 8,
-  displayText: 'CHAO MUNG QUY KHACH DEN VOI CUA HANG',
+  displayText: 'XIN CHAO QUANG BAO LED 8X32',
   effect: 'SL',
   speed: 55,
   brightness: 8,
@@ -269,7 +270,7 @@ function queryLogs({ source, mode, from, to, page = 1, limit = 20 }) {
     conditions.push('source = ?');
     params.push(source);
   }
-  if (mode && ['MANUAL', 'AUTO'].includes(mode)) {
+  if (mode && ['custom', 'temp', 'hum', 'gold', 'MANUAL', 'AUTO'].includes(mode)) {
     conditions.push('mode = ?');
     params.push(mode);
   }

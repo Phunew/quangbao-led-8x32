@@ -38,7 +38,7 @@ if not exist "%BACKEND_DIR%\.env" (
     )
 )
 
-REM --- 4. Cai dat dependency neu chua co node_modules ---
+REM --- 4. Cai dat dependency & build Frontend neu chua co ---
 if not exist "%BACKEND_DIR%\node_modules" (
     echo [INFO] Dang cai dat thu vien cho Backend...
     pushd "%BACKEND_DIR%"
@@ -65,23 +65,31 @@ if not exist "%FRONTEND_DIR%\node_modules" (
     popd
 )
 
-REM --- 5. Khoi chay Backend va Frontend o 2 cua so rieng ---
-echo [INFO] Dang khoi dong Backend (port 3001)...
-start "QuangBao LED - Backend (Port 3001)" cmd /k "chcp 65001 >nul && set TEMP=D:\tmp && set TMP=D:\tmp && set npm_config_cache=D:\npm-cache && cd /d ""%BACKEND_DIR%"" && npm start"
+if not exist "%FRONTEND_DIR%\dist\index.html" (
+    echo [INFO] Dang build giao dien Frontend...
+    pushd "%FRONTEND_DIR%"
+    call npm run build
+    if errorlevel 1 (
+        echo [LOI] Build Frontend that bai!
+        popd
+        pause
+        exit /b 1
+    )
+    popd
+)
 
-timeout /t 2 /nobreak >nul
-
-echo [INFO] Dang khoi dong Frontend (port 5173)...
-start "QuangBao LED - Frontend (Port 5173)" cmd /k "chcp 65001 >nul && set TEMP=D:\tmp && set TMP=D:\tmp && set npm_config_cache=D:\npm-cache && cd /d ""%FRONTEND_DIR%"" && npm run dev"
+REM --- 5. Khoi chay duy nhat 1 server Node.js (phuc vu ca Web UI + API + Socket.IO tai port 3000) ---
+echo [INFO] Dang khoi dong Server (Web UI + API + MQTT) tai port 3000...
+start "QuangBao LED 8x32 - Server (Port 3000)" cmd /k "chcp 65001 >nul && set TEMP=D:\tmp && set TMP=D:\tmp && set npm_config_cache=D:\npm-cache && cd /d ""%BACKEND_DIR%"" && npm start"
 
 echo [INFO] Cho may chu san sang va tu dong mo trinh duyet...
-timeout /t 4 /nobreak >nul
-start "" "http://localhost:5173"
+timeout /t 3 /nobreak >nul
+start "" "http://localhost:3000"
 
 echo.
 echo [OK] He thong da duoc khoi dong!
-echo   - Giao dien Web : http://localhost:5173
-echo   - API Backend   : http://localhost:3001/api/health
+echo   - Giao dien Web : http://localhost:3000
+echo   - API Health    : http://localhost:3000/api/health
 echo   - Gia lap mach  : cd /d "%BACKEND_DIR%" ^&^& npm run simulate
 echo.
 pause

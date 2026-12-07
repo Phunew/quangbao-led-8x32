@@ -1,13 +1,30 @@
-const VALID_EFFECTS = ['SL', 'SR', 'ST', 'FD', 'WP', 'OP'];
+const VALID_EFFECTS = ['SL', 'SR', 'PR', 'BL', 'ST', 'FD', 'WP', 'OP'];
+
+const DEMO_EFFECTS = ['SL', 'SR', 'PR', 'BL'];
+
+const VALID_MODES = ['custom', 'temp', 'hum', 'gold'];
 
 const EFFECT_LABELS = {
-  SL: 'Cuộn trái',
-  SR: 'Cuộn phải',
-  ST: 'Đứng yên (căn giữa)',
-  FD: 'Mờ dần',
-  WP: 'Quét',
-  OP: 'Mở ra',
+  SL: 'Cuộn trái (SL)',
+  SR: 'Cuộn phải (SR)',
+  PR: 'Đứng yên (PR)',
+  BL: 'Nhấp nháy (BL)',
+  ST: 'Đứng yên (ST)',
+  FD: 'Mờ dần (FD)',
+  WP: 'Quét (WP)',
+  OP: 'Mở ra (OP)',
 };
+
+/**
+ * Anh xa ma hieu ung tren Web/API (SL/SR/PR/BL) sang ma ma firmware Arduino Uno hien tai hieu (SL/SR/ST/FD/WP/OP)
+ * ma khong can sua firmware.
+ */
+function toFirmwareEffect(effect) {
+  const code = normalizeEffect(effect, 'SL');
+  if (code === 'PR') return 'ST';
+  if (code === 'BL') return 'FD';
+  return code;
+}
 
 /**
  * Bo dau tieng Viet (xu ly ro d/D -> D), chuyen IN HOA ASCII, cat toi da maxLen ky tu.
@@ -37,6 +54,15 @@ function normalizeEffect(effect, fallback = 'SL') {
   if (typeof effect !== 'string') return fallback;
   const code = effect.trim().toUpperCase();
   return VALID_EFFECTS.includes(code) ? code : fallback;
+}
+
+function normalizeMode(mode, fallback = 'custom') {
+  if (typeof mode !== 'string') return fallback;
+  const m = mode.trim().toLowerCase();
+  if (VALID_MODES.includes(m)) return m;
+  if (m === 'manual') return 'custom';
+  if (m === 'auto') return 'temp';
+  return fallback;
 }
 
 /**
@@ -82,9 +108,13 @@ function getVietnamTimeParts(date = new Date(), timeZone = process.env.TIMEZONE 
 
 module.exports = {
   VALID_EFFECTS,
+  DEMO_EFFECTS,
+  VALID_MODES,
   EFFECT_LABELS,
+  toFirmwareEffect,
   toAsciiUpper,
   clampInt,
   normalizeEffect,
+  normalizeMode,
   getVietnamTimeParts,
 };
