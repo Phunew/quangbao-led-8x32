@@ -1,0 +1,891 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Hệ thống hiển thị ma trận đèn quang báo 8×32</title>
+  <style>
+    :root {
+      --bg: #f4f7fb;
+      --surface: #ffffff;
+      --subtle: #f8fafc;
+      --border: #e2e8f0;
+      --text: #0f172a;
+      --muted: #64748b;
+      --primary: #2563eb;
+      --primary-hover: #1d4ed8;
+      --success: #059669;
+      --warning: #d97706;
+      --danger: #dc2626;
+      --radius: 12px;
+      --shadow: 0 1px 3px rgba(15, 23, 42, 0.06), 0 4px 12px rgba(15, 23, 42, 0.04);
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+    }
+
+    code { font-family: Consolas, 'Courier New', monospace; }
+
+    .container {
+      max-width: 1120px;
+      margin: 0 auto;
+      padding: 18px 16px 36px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    /* Header */
+    .header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+    .header h1 { margin: 0; font-size: 1.32rem; }
+    .header p { margin: 2px 0 0; font-size: 0.84rem; color: var(--muted); }
+
+    .ws-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 6px 12px;
+      border-radius: 999px;
+      font-size: 0.82rem;
+      font-weight: 600;
+      border: 1px solid #fecaca;
+      background: #fef2f2;
+      color: #b91c1c;
+    }
+    .ws-pill.ok {
+      border-color: #a7f3d0;
+      background: #ecfdf5;
+      color: #047857;
+    }
+    .ws-dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+
+    /* 4 the trang thai */
+    .status-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 12px;
+    }
+    .stat-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 13px 15px;
+      box-shadow: var(--shadow);
+    }
+    .stat-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 0.78rem;
+      color: var(--muted);
+      font-weight: 600;
+    }
+    .stat-val {
+      display: block;
+      font-size: 1.15rem;
+      font-weight: 700;
+      margin-top: 4px;
+    }
+    .stat-sub {
+      display: block;
+      font-size: 0.75rem;
+      color: var(--muted);
+      margin-top: 2px;
+    }
+    .text-ok { color: var(--success); }
+    .text-err { color: var(--danger); }
+    .stale-tag {
+      background: #fef3c7;
+      color: #92400e;
+      font-size: 0.68rem;
+      padding: 1px 6px;
+      border-radius: 6px;
+      margin-left: 4px;
+    }
+    .btn-mini {
+      border: 1px solid var(--border);
+      background: var(--subtle);
+      color: #334155;
+      border-radius: 6px;
+      padding: 2px 8px;
+      font-size: 0.74rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .btn-mini:hover { background: #e2e8f0; }
+
+    /* Card chung */
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 16px 18px;
+      box-shadow: var(--shadow);
+    }
+    .card-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+    .card-top h2 { margin: 0; font-size: 1.02rem; }
+    .card-meta { font-size: 0.82rem; color: var(--muted); }
+
+    /* Khung mo phong LED 8x32 */
+    .led-bezel {
+      background: #0b1017;
+      border: 3px solid #1e293b;
+      border-radius: 10px;
+      padding: 8px;
+      box-shadow: inset 0 2px 12px rgba(0, 0, 0, 0.7);
+    }
+    #ledCanvas {
+      display: block;
+      width: 100%;
+      height: auto;
+      aspect-ratio: 4 / 1;
+      border-radius: 6px;
+    }
+    .cmd-strip {
+      margin-top: 10px;
+      padding: 7px 12px;
+      border-radius: 8px;
+      background: var(--subtle);
+      border: 1px solid var(--border);
+      font-size: 0.81rem;
+      color: var(--muted);
+      word-break: break-all;
+    }
+    .cmd-strip code { color: var(--text); font-weight: 600; }
+
+    /* 4 nut chon nguon hien thi */
+    .mode-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 10px;
+      margin-bottom: 14px;
+    }
+    .mode-btn {
+      padding: 10px 12px;
+      border-radius: 10px;
+      border: 1.5px solid var(--border);
+      background: var(--subtle);
+      color: #334155;
+      font-weight: 600;
+      font-size: 0.88rem;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .mode-btn:hover { border-color: #93c5fd; background: #eff6ff; color: var(--primary); }
+    .mode-btn.active {
+      background: var(--primary);
+      border-color: var(--primary);
+      color: #fff;
+      box-shadow: 0 3px 10px rgba(37, 99, 235, 0.25);
+    }
+
+    /* Form dieu khien */
+    .row-input {
+      display: flex;
+      gap: 10px;
+      margin-bottom: 6px;
+    }
+    input[type="text"], select {
+      width: 100%;
+      padding: 9px 12px;
+      border: 1px solid #cbd5e1;
+      border-radius: 8px;
+      font-size: 0.9rem;
+      font-family: inherit;
+    }
+    input[type="text"]:focus, select:focus {
+      outline: none;
+      border-color: var(--primary);
+      box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
+    }
+    input[type="range"] { width: 100%; accent-color: var(--primary); cursor: pointer; }
+
+    .preview-line {
+      font-size: 0.8rem;
+      color: var(--muted);
+      margin-bottom: 14px;
+    }
+    .preview-line code {
+      background: #f1f5f9;
+      padding: 2px 7px;
+      border-radius: 5px;
+      color: var(--text);
+      font-weight: 700;
+    }
+
+    .controls-3 {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 14px;
+      align-items: center;
+    }
+    .field label {
+      display: block;
+      font-size: 0.83rem;
+      font-weight: 600;
+      margin-bottom: 6px;
+      color: #334155;
+    }
+
+    .btn {
+      padding: 9px 16px;
+      border-radius: 8px;
+      border: 1px solid transparent;
+      font-size: 0.88rem;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .btn-primary { background: var(--primary); color: #fff; }
+    .btn-primary:hover { background: var(--primary-hover); }
+    .btn-on { background: var(--success); color: #fff; }
+    .btn-off { background: #fef2f2; color: var(--danger); border-color: #fecaca; }
+
+    /* Bang lich su */
+    .table-wrap { overflow-x: auto; }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.83rem;
+    }
+    th, td {
+      padding: 8px 10px;
+      border-bottom: 1px solid var(--border);
+      text-align: left;
+    }
+    th { background: var(--subtle); color: #475569; font-weight: 600; white-space: nowrap; }
+    .badge {
+      display: inline-block;
+      padding: 2px 7px;
+      border-radius: 6px;
+      font-size: 0.72rem;
+      font-weight: 700;
+    }
+    .b-web { background: #dbeafe; color: #1d4ed8; }
+    .b-auto { background: #d1fae5; color: #047857; }
+    .b-btn { background: #fef3c7; color: #b45309; }
+    .b-mode { background: #f1f5f9; color: #334155; }
+
+    /* Toast thong bao */
+    #toast {
+      position: fixed;
+      right: 18px;
+      bottom: 18px;
+      padding: 10px 16px;
+      border-radius: 10px;
+      color: #fff;
+      font-weight: 600;
+      font-size: 0.86rem;
+      box-shadow: 0 8px 20px rgba(15, 23, 42, 0.22);
+      display: none;
+      z-index: 99;
+    }
+
+    @media (max-width: 860px) {
+      .status-grid, .mode-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .controls-3 { grid-template-columns: 1fr; }
+    }
+    @media (max-width: 520px) {
+      .status-grid, .mode-grid { grid-template-columns: 1fr; }
+      .row-input { flex-direction: column; }
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <!-- 1. Tieu de & trang thai WebSocket -->
+    <header class="header">
+      <div>
+        <h1>Hệ thống hiển thị ma trận đèn quang báo 8×32</h1>
+        <p>Arduino Uno · MAX7219 · DHT11 · ESP32-S3 · MQTT HiveMQ Realtime</p>
+      </div>
+      <div id="wsPill" class="ws-pill">
+        <span class="ws-dot"></span>
+        <span id="wsText">Đang kết nối...</span>
+      </div>
+    </header>
+
+    <!-- 2. Hang 4 the trang thai -->
+    <section class="status-grid">
+      <div class="stat-card">
+        <div class="stat-head"><span>Trạng thái mạch LED</span></div>
+        <strong id="stDevice" class="stat-val text-err">Offline</strong>
+        <span id="stDeviceSub" class="stat-sub">Chờ tín hiệu ESP32-S3</span>
+      </div>
+
+      <div class="stat-card">
+        <div class="stat-head"><span>Nhiệt độ (DHT11)</span></div>
+        <strong id="stTemp" class="stat-val">-- °C</strong>
+        <span id="stTempSub" class="stat-sub">Chờ cảm biến</span>
+      </div>
+
+      <div class="stat-card">
+        <div class="stat-head"><span>Độ ẩm (DHT11)</span></div>
+        <strong id="stHum" class="stat-val">-- %</strong>
+        <span id="stHumSub" class="stat-sub">Cập nhật mỗi 5 giây</span>
+      </div>
+
+      <div class="stat-card">
+        <div class="stat-head">
+          <span>Giá vàng SJC <span id="stGoldStale" class="stale-tag" style="display:none">Dự phòng</span></span>
+          <button id="btnRefreshGold" type="button" class="btn-mini">Làm mới</button>
+        </div>
+        <strong id="stGold" class="stat-val">--</strong>
+        <span id="stGoldSub" class="stat-sub">Đang tải...</span>
+      </div>
+    </section>
+
+    <!-- 3. Khung mo phong LED 8x32 -->
+    <section class="card">
+      <div class="card-top">
+        <div>
+          <h2>Mô phỏng ma trận LED 8×32 (Font 5×7)</h2>
+          <div id="ledMeta" class="card-meta">Hiệu ứng: SL · Tốc độ: 55 · Độ sáng: 8/15 · Nguồn: BẬT</div>
+        </div>
+      </div>
+      <div class="led-bezel">
+        <canvas id="ledCanvas" width="960" height="240"></canvas>
+      </div>
+      <div class="cmd-strip">
+        Lệnh MQTT/UART: <code id="cmdPreview">{}</code>
+      </div>
+    </section>
+
+    <!-- 4. Bang dieu khien gon -->
+    <section class="card">
+      <div class="card-top">
+        <div>
+          <h2>Điều khiển bảng đèn quang báo</h2>
+          <div class="card-meta">Chọn 1 trong 4 nguồn hiển thị hoặc nhập văn bản mới rồi nhấn Gửi lệnh</div>
+        </div>
+        <button id="btnPower" type="button" class="btn btn-off">Tắt LED</button>
+      </div>
+
+      <!-- 4 nut chon nguon hien thi -->
+      <div class="mode-grid" id="modeButtons">
+        <button type="button" class="mode-btn active" data-mode="custom">Văn bản tự nhập</button>
+        <button type="button" class="mode-btn" data-mode="temp">Nhiệt độ</button>
+        <button type="button" class="mode-btn" data-mode="hum">Độ ẩm</button>
+        <button type="button" class="mode-btn" data-mode="gold">Giá vàng</button>
+      </div>
+
+      <!-- O nhap chu + Nut gui -->
+      <form id="displayForm">
+        <div class="row-input">
+          <input id="inputText" type="text" maxlength="120" placeholder="Nhập nội dung tiếng Việt hoặc ASCII (tối đa 100 ký tự)..." />
+          <button type="submit" class="btn btn-primary">Gửi lệnh</button>
+        </div>
+        <div class="preview-line">
+          Bản không dấu gửi mạch LED (<span id="charCount">0</span>/100): <code id="asciiPreview">XIN CHAO</code>
+        </div>
+
+        <!-- Hieu ung + Toc do + Do sang -->
+        <div class="controls-3">
+          <div class="field">
+            <label for="selectEffect">Hiệu ứng</label>
+            <select id="selectEffect">
+              <option value="SL">Cuộn trái (SL)</option>
+              <option value="SR">Cuộn phải (SR)</option>
+              <option value="PR">Đứng yên, căn giữa (PR)</option>
+              <option value="BL">Nhấp nháy (BL)</option>
+            </select>
+          </div>
+
+          <div class="field">
+            <label for="rangeSpeed">Tốc độ: <strong id="valSpeed">55</strong> (1–100)</label>
+            <input id="rangeSpeed" type="range" min="1" max="100" value="55" />
+          </div>
+
+          <div class="field">
+            <label for="rangeBright">Độ sáng: <strong id="valBright">8</strong> (0–15)</label>
+            <input id="rangeBright" type="range" min="0" max="15" value="8" />
+          </div>
+        </div>
+      </form>
+    </section>
+
+    <!-- 5. Bang lich su 20 lenh gan nhat -->
+    <section class="card">
+      <div class="card-top">
+        <h2>Lịch sử 20 lệnh gần nhất</h2>
+        <span id="logCount" class="card-meta">0 bản ghi</span>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Thời gian</th>
+              <th>Nguồn</th>
+              <th>Chế độ</th>
+              <th>Nội dung hiển thị</th>
+              <th>Hiệu ứng / S / B</th>
+              <th>Ghi chú</th>
+            </tr>
+          </thead>
+          <tbody id="logsBody">
+            <tr><td colspan="6" style="text-align:center;color:#64748b;padding:16px">Chưa có dữ liệu</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+
+  <div id="toast"></div>
+
+  <!-- Socket.IO client duoc Express/Socket.IO phuc vu san tren cung domain -->
+  <script src="/socket.io/socket.io.js"></script>
+  <script>
+    // =========================================================================
+    // 1. BANG FONT BITMAP 5x7 CHUAN ASCII CHO MO PHONG LED 8x32
+    // =========================================================================
+    const FONT_5X7 = {
+      ' ':[0x00,0x00,0x00,0x00,0x00], '!':[0x00,0x00,0x5f,0x00,0x00], '"':[0x00,0x07,0x00,0x07,0x00],
+      '#':[0x14,0x7f,0x14,0x7f,0x14], '$':[0x24,0x2a,0x7f,0x2a,0x12], '%':[0x23,0x13,0x08,0x64,0x62],
+      '&':[0x36,0x49,0x55,0x22,0x50], "'":[0x00,0x05,0x03,0x00,0x00], '(':[0x00,0x1c,0x22,0x41,0x00],
+      ')':[0x00,0x41,0x22,0x1c,0x00], '*':[0x14,0x08,0x3e,0x08,0x14], '+':[0x08,0x08,0x3e,0x08,0x08],
+      ',':[0x00,0x50,0x30,0x00,0x00], '-':[0x08,0x08,0x08,0x08,0x08], '.':[0x00,0x60,0x60,0x00,0x00],
+      '/':[0x20,0x10,0x08,0x04,0x02], '0':[0x3e,0x51,0x49,0x45,0x3e], '1':[0x00,0x42,0x7f,0x40,0x00],
+      '2':[0x42,0x61,0x51,0x49,0x46], '3':[0x21,0x41,0x45,0x4b,0x31], '4':[0x18,0x14,0x12,0x7f,0x10],
+      '5':[0x27,0x45,0x45,0x45,0x39], '6':[0x3c,0x4a,0x49,0x49,0x30], '7':[0x01,0x71,0x09,0x05,0x03],
+      '8':[0x36,0x49,0x49,0x49,0x36], '9':[0x06,0x49,0x49,0x29,0x1e], ':':[0x00,0x36,0x36,0x00,0x00],
+      ';':[0x00,0x56,0x36,0x00,0x00], '<':[0x08,0x14,0x22,0x41,0x00], '=':[0x14,0x14,0x14,0x14,0x14],
+      '>':[0x00,0x41,0x22,0x14,0x08], '?':[0x02,0x01,0x51,0x09,0x06], '@':[0x32,0x49,0x79,0x41,0x3e],
+      'A':[0x7e,0x11,0x11,0x11,0x7e], 'B':[0x7f,0x49,0x49,0x49,0x36], 'C':[0x3e,0x41,0x41,0x41,0x22],
+      'D':[0x7f,0x41,0x41,0x22,0x1c], 'E':[0x7f,0x49,0x49,0x49,0x41], 'F':[0x7f,0x09,0x09,0x09,0x01],
+      'G':[0x3e,0x41,0x49,0x49,0x7a], 'H':[0x7f,0x08,0x08,0x08,0x7f], 'I':[0x00,0x41,0x7f,0x41,0x00],
+      'J':[0x20,0x40,0x41,0x3f,0x01], 'K':[0x7f,0x08,0x14,0x22,0x41], 'L':[0x7f,0x40,0x40,0x40,0x40],
+      'M':[0x7f,0x02,0x0c,0x02,0x7f], 'N':[0x7f,0x04,0x08,0x10,0x7f], 'O':[0x3e,0x41,0x41,0x41,0x3e],
+      'P':[0x7f,0x09,0x09,0x09,0x06], 'Q':[0x3e,0x41,0x51,0x21,0x5e], 'R':[0x7f,0x09,0x19,0x29,0x46],
+      'S':[0x46,0x49,0x49,0x49,0x31], 'T':[0x01,0x01,0x7f,0x01,0x01], 'U':[0x3f,0x40,0x40,0x40,0x3f],
+      'V':[0x1f,0x20,0x40,0x20,0x1f], 'W':[0x3f,0x40,0x38,0x40,0x3f], 'X':[0x63,0x14,0x08,0x14,0x63],
+      'Y':[0x07,0x08,0x70,0x08,0x07], 'Z':[0x61,0x51,0x49,0x45,0x43], '[':[0x00,0x7f,0x41,0x41,0x00],
+      '\\':[0x02,0x04,0x08,0x10,0x20], ']':[0x00,0x41,0x41,0x7f,0x00], '^':[0x04,0x02,0x01,0x02,0x04],
+      '_':[0x40,0x40,0x40,0x40,0x40], '{':[0x00,0x08,0x36,0x41,0x00], '|':[0x00,0x00,0x7f,0x00,0x00],
+      '}':[0x00,0x41,0x36,0x08,0x00], '~':[0x10,0x08,0x08,0x10,0x08],
+    };
+
+    const MODE_LABELS = { custom: 'Văn bản', temp: 'Nhiệt độ', hum: 'Độ ẩm', gold: 'Giá vàng' };
+    const EFFECT_LABELS = { SL: 'Cuộn trái (SL)', SR: 'Cuộn phải (SR)', PR: 'Đứng yên (PR)', BL: 'Nhấp nháy (BL)' };
+
+    // Trang thai cuc bo cua giao dien
+    const ui = {
+      mode: 'custom',
+      power: 1,
+      text: 'XIN CHAO QUANG BAO LED 8X32',
+      displayText: 'XIN CHAO QUANG BAO LED 8X32',
+      effect: 'SL',
+      speed: 55,
+      brightness: 8,
+    };
+
+    let animFrameId = 0;
+    let toastTimer = null;
+
+    // Tham chieu cac phan tu DOM
+    const el = {
+      wsPill: document.getElementById('wsPill'),
+      wsText: document.getElementById('wsText'),
+      stDevice: document.getElementById('stDevice'),
+      stDeviceSub: document.getElementById('stDeviceSub'),
+      stTemp: document.getElementById('stTemp'),
+      stTempSub: document.getElementById('stTempSub'),
+      stHum: document.getElementById('stHum'),
+      stHumSub: document.getElementById('stHumSub'),
+      stGold: document.getElementById('stGold'),
+      stGoldSub: document.getElementById('stGoldSub'),
+      stGoldStale: document.getElementById('stGoldStale'),
+      ledCanvas: document.getElementById('ledCanvas'),
+      ledMeta: document.getElementById('ledMeta'),
+      cmdPreview: document.getElementById('cmdPreview'),
+      btnPower: document.getElementById('btnPower'),
+      btnRefreshGold: document.getElementById('btnRefreshGold'),
+      modeButtons: document.querySelectorAll('.mode-btn'),
+      displayForm: document.getElementById('displayForm'),
+      inputText: document.getElementById('inputText'),
+      charCount: document.getElementById('charCount'),
+      asciiPreview: document.getElementById('asciiPreview'),
+      selectEffect: document.getElementById('selectEffect'),
+      rangeSpeed: document.getElementById('rangeSpeed'),
+      valSpeed: document.getElementById('valSpeed'),
+      rangeBright: document.getElementById('rangeBright'),
+      valBright: document.getElementById('valBright'),
+      logsBody: document.getElementById('logsBody'),
+      logCount: document.getElementById('logCount'),
+      toast: document.getElementById('toast'),
+    };
+
+    // =========================================================================
+    // 2. HAM TIEN ICH GIAO DIEN
+    // =========================================================================
+
+    /** Bo dau tieng Viet -> ASCII IN HOA toi da 100 ky tu */
+    function toAsciiUpper(str) {
+      return String(str || '')
+        .replace(/đ/g, 'd')
+        .replace(/Đ/g, 'D')
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toUpperCase()
+        .replace(/[^\x20-\x7E]/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim()
+        .slice(0, 100);
+    }
+
+    /** Hien thi thong bao nhanh o goc phai man hinh */
+    function showToast(msg, color = '#059669') {
+      el.toast.textContent = msg;
+      el.toast.style.background = color;
+      el.toast.style.display = 'block';
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => { el.toast.style.display = 'none'; }, 3000);
+    }
+
+    /** Cap nhat dong xem truoc chu khong dau */
+    function updateAsciiPreview() {
+      const ascii = toAsciiUpper(el.inputText.value);
+      el.charCount.textContent = String(ascii.length);
+      el.asciiPreview.textContent = ascii || 'XIN CHAO';
+    }
+
+    // =========================================================================
+    // 3. BO MO PHONG MA TRAN LED 8x32 TREN CANVAS 2D
+    // =========================================================================
+
+    /** Chuyen chuoi ASCII thanh mang cot pixel 5x7 */
+    function textToColumns(text) {
+      const cols = [];
+      const s = String(text || ' ').toUpperCase();
+      for (let i = 0; i < s.length; i++) {
+        const glyph = FONT_5X7[s[i]] || FONT_5X7[' '];
+        for (let c = 0; c < glyph.length; c++) cols.push(glyph[c]);
+        if (i < s.length - 1) cols.push(0x00);
+      }
+      return cols;
+    }
+
+    /** Ve 1 khung hinh ma tran 8 hang x 32 cot */
+    function drawMatrix(frameCols, alphaMul) {
+      const canvas = el.ledCanvas;
+      const ctx = canvas.getContext('2d');
+      const COLS = 32, ROWS = 8, padX = 14, padY = 12;
+      const cellW = (canvas.width - padX * 2) / COLS;
+      const cellH = (canvas.height - padY * 2) / ROWS;
+      const r = Math.min(cellW, cellH) * 0.37;
+
+      ctx.fillStyle = '#0b1017';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      // Duong chia 4 module MAX7219 8x8
+      ctx.strokeStyle = 'rgba(148,163,184,0.15)';
+      ctx.lineWidth = 1;
+      for (let m = 1; m < 4; m++) {
+        const x = padX + m * 8 * cellW;
+        ctx.beginPath();
+        ctx.moveTo(x, padY - 4);
+        ctx.lineTo(x, canvas.height - padY + 4);
+        ctx.stroke();
+      }
+
+      const baseBright = 0.22 + (Math.max(0, Math.min(15, ui.brightness)) / 15) * 0.78;
+      const alpha = ui.power ? Math.max(0, Math.min(1, baseBright * alphaMul)) : 0;
+
+      for (let col = 0; col < COLS; col++) {
+        const bits = ui.power ? (frameCols[col] || 0) : 0;
+        for (let row = 0; row < ROWS; row++) {
+          const cx = padX + (col + 0.5) * cellW;
+          const cy = padY + (row + 0.5) * cellH;
+          const lit = row < 7 && ((bits >> row) & 1) === 1 && alpha > 0.03;
+
+          if (lit) {
+            const g = ctx.createRadialGradient(cx, cy, r * 0.2, cx, cy, r * 2.1);
+            g.addColorStop(0, `rgba(255,82,82,${0.95 * alpha})`);
+            g.addColorStop(0.5, `rgba(239,68,68,${0.45 * alpha})`);
+            g.addColorStop(1, 'rgba(239,68,68,0)');
+            ctx.fillStyle = g;
+            ctx.beginPath();
+            ctx.arc(cx, cy, r * 2.1, 0, Math.PI * 2);
+            ctx.fill();
+
+            ctx.fillStyle = `rgba(255,${Math.round(90 + 115 * alpha)},${Math.round(70 + 85 * alpha)},${alpha})`;
+            ctx.beginPath();
+            ctx.arc(cx, cy, r, 0, Math.PI * 2);
+            ctx.fill();
+          } else {
+            ctx.fillStyle = '#1d2633';
+            ctx.beginPath();
+            ctx.arc(cx, cy, r * 0.9, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+      }
+    }
+
+    /** Chay vong lap hoat anh LED theo 4 hieu ung SL / SR / PR / BL */
+    function startLedAnimation() {
+      cancelAnimationFrame(animFrameId);
+      const COLS = 32;
+      const textCols = textToColumns(ui.displayText || ' ');
+      const stepMs = Math.round(200 - ((Math.max(1, Math.min(100, ui.speed)) - 1) * 185) / 99);
+
+      // Khung tinh can giua cho PR va BL
+      const centered = new Uint8Array(COLS);
+      if (textCols.length <= COLS) {
+        const start = Math.floor((COLS - textCols.length) / 2);
+        for (let i = 0; i < textCols.length; i++) centered[start + i] = textCols[i];
+      } else {
+        for (let i = 0; i < COLS; i++) centered[i] = textCols[i];
+      }
+
+      if (!ui.power) {
+        drawMatrix(new Uint8Array(COLS), 0);
+        return;
+      }
+      if (ui.effect === 'PR') {
+        drawMatrix(centered, 1);
+        return;
+      }
+
+      const t0 = performance.now();
+      function tick(now) {
+        const elapsed = now - t0;
+        const frame = new Uint8Array(COLS);
+        let alpha = 1;
+
+        if (ui.effect === 'SL') {
+          const step = Math.floor(elapsed / stepMs) % (textCols.length + COLS);
+          for (let c = 0; c < COLS; c++) {
+            const idx = c + step - COLS;
+            if (idx >= 0 && idx < textCols.length) frame[c] = textCols[idx];
+          }
+        } else if (ui.effect === 'SR') {
+          const step = Math.floor(elapsed / stepMs) % (textCols.length + COLS);
+          for (let c = 0; c < COLS; c++) {
+            const idx = c - step + textCols.length;
+            if (idx >= 0 && idx < textCols.length) frame[c] = textCols[idx];
+          }
+        } else if (ui.effect === 'BL') {
+          frame.set(centered);
+          const halfPeriod = Math.max(180, stepMs * 6);
+          alpha = Math.floor(elapsed / halfPeriod) % 2 === 0 ? 1 : 0.08;
+        }
+
+        drawMatrix(frame, alpha);
+        animFrameId = requestAnimationFrame(tick);
+      }
+      animFrameId = requestAnimationFrame(tick);
+    }
+
+    // =========================================================================
+    // 4. CAP NHAT GIAO DIEN TU DU LIEU SERVER
+    // =========================================================================
+
+    /** Cap nhat the trang thai thiet bi Online/Offline */
+    function renderDevice(dev) {
+      if (!dev) return;
+      el.stDevice.textContent = dev.online ? 'Online' : 'Offline';
+      el.stDevice.className = 'stat-val ' + (dev.online ? 'text-ok' : 'text-err');
+      el.stDeviceSub.textContent = dev.online ? 'Đã đồng bộ qua HiveMQ' : (dev.offlineReason || 'Mất kết nối');
+    }
+
+    /** Cap nhat 2 the Nhiet do & Do am */
+    function renderSensor(s) {
+      if (!s) return;
+      el.stTemp.textContent = s.temp !== null && s.temp !== undefined ? `${Number(s.temp).toFixed(1)} °C` : '-- °C';
+      el.stHum.textContent = s.hum !== null && s.hum !== undefined ? `${Number(s.hum).toFixed(1)} %` : '-- %';
+      el.stTempSub.textContent = s.updatedAt ? `Đọc lúc ${s.updatedAt}` : 'Chờ cảm biến';
+      el.stHumSub.textContent = (ui.mode === 'temp' || ui.mode === 'hum')
+        ? 'Tự động gửi ESP32 khi thay đổi'
+        : 'Cập nhật mỗi 5 giây';
+    }
+
+    /** Cap nhat bang lich su 20 lenh gan nhat */
+    function renderLogs(logs) {
+      const list = Array.isArray(logs) ? logs : [];
+      el.logCount.textContent = `${list.length} bản ghi`;
+      if (list.length === 0) {
+        el.logsBody.innerHTML = '<tr><td colspan="6" style="text-align:center;color:#64748b;padding:16px">Chưa có lịch sử lệnh</td></tr>';
+        return;
+      }
+      el.logsBody.innerHTML = list.map((item) => {
+        const srcClass = item.source === 'AUTO' ? 'b-auto' : item.source === 'HARDWARE_BUTTON' ? 'b-btn' : 'b-web';
+        const srcText = item.source === 'AUTO' ? 'Tự động' : item.source === 'HARDWARE_BUTTON' ? 'Nút cứng' : 'Web';
+        const txt = item.power ? item.text : '(TẮT LED)';
+        return `<tr>
+          <td>${item.time || '--'}</td>
+          <td><span class="badge ${srcClass}">${srcText}</span></td>
+          <td><span class="badge b-mode">${MODE_LABELS[item.mode] || item.mode}</span></td>
+          <td><code>${txt.replace(/</g, '&lt;')}</code></td>
+          <td>${item.effect} / ${item.speed} / ${item.brightness}</td>
+          <td style="color:#64748b">${item.note || '--'}</td>
+        </tr>`;
+      }).join('');
+    }
+
+    /** Dong bo toan bo giao dien theo state tu Backend */
+    function renderState(data) {
+      if (!data) return;
+      ui.mode = data.mode || 'custom';
+      ui.power = data.power ? 1 : 0;
+      ui.text = data.text || '';
+      ui.displayText = data.displayText || 'CHO KET NOI...';
+      ui.effect = data.effect || 'SL';
+      ui.speed = Number(data.speed ?? 55);
+      ui.brightness = Number(data.brightness ?? 8);
+
+      // Dong bo form & nut
+      el.modeButtons.forEach((btn) => btn.classList.toggle('active', btn.dataset.mode === ui.mode));
+      if (document.activeElement !== el.inputText) {
+        el.inputText.value = ui.text;
+        updateAsciiPreview();
+      }
+      el.selectEffect.value = ui.effect;
+      el.rangeSpeed.value = ui.speed;
+      el.valSpeed.textContent = String(ui.speed);
+      el.rangeBright.value = ui.brightness;
+      el.valBright.textContent = String(ui.brightness);
+
+      el.btnPower.textContent = ui.power ? 'Tắt LED' : 'Bật LED';
+      el.btnPower.className = 'btn ' + (ui.power ? 'btn-off' : 'btn-on');
+
+      el.ledMeta.textContent =
+        `Hiệu ứng: ${EFFECT_LABELS[ui.effect] || ui.effect} · Tốc độ: ${ui.speed} · Độ sáng: ${ui.brightness}/15 · Nguồn: ${ui.power ? 'BẬT' : 'TẮT'}`;
+      el.cmdPreview.textContent = JSON.stringify(data.lastCommand || {});
+
+      renderDevice(data.device);
+      renderSensor(data.sensor);
+
+      if (data.gold) {
+        el.stGold.textContent = data.gold.displayText || '--';
+        el.stGoldSub.textContent = `${data.gold.source || ''} · ${data.gold.updatedAt || ''}`;
+        el.stGoldStale.style.display = data.gold.stale ? 'inline' : 'none';
+      }
+
+      renderLogs(data.logs);
+      startLedAnimation();
+    }
+
+    // =========================================================================
+    // 5. GOI REST API & KET NOI SOCKET.IO REALTIME
+    // =========================================================================
+
+    /** Gui lenh dieu khien len POST /api/display */
+    async function sendDisplay(override = {}, okMsg = 'Đã gửi lệnh xuống bảng LED 8×32') {
+      try {
+        const body = {
+          mode: ui.mode,
+          text: el.inputText.value,
+          effect: el.selectEffect.value,
+          speed: Number(el.rangeSpeed.value),
+          brightness: Number(el.rangeBright.value),
+          power: ui.power,
+          ...override,
+        };
+        const res = await fetch('/api/display', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body),
+        });
+        if (!res.ok) throw new Error('Lỗi gửi lệnh');
+        showToast(okMsg, '#059669');
+      } catch (err) {
+        showToast(err.message, '#dc2626');
+      }
+    }
+
+    /** Lam moi gia vang SJC thu cong */
+    async function refreshGold() {
+      el.btnRefreshGold.disabled = true;
+      el.btnRefreshGold.textContent = '...';
+      try {
+        const res = await fetch('/api/gold/refresh', { method: 'POST' });
+        const data = await res.json();
+        showToast(
+          data.ok ? `Đã cập nhật: ${data.gold.displayText}` : 'Đang dùng giá vàng dự phòng',
+          data.ok ? '#059669' : '#d97706'
+        );
+      } catch {
+        showToast('Không thể kết nối máy chủ', '#dc2626');
+      } finally {
+        el.btnRefreshGold.disabled = false;
+        el.btnRefreshGold.textContent = 'Làm mới';
+      }
+    }
+
+    /** Gan su kien cho cac nut, form va thanh truot */
+    function bindEvents() {
+      el.inputText.addEventListener('input', () => {
+        updateAsciiPreview();
+        ui.mode = 'custom';
+        el.modeButtons.forEach((b) => b.classList.toggle('active', b.dataset.mode === 'custom'));
+      });
+
+      el.rangeSpeed.addEventListener('input', () => { el.valSpeed.textContent = el.rangeSpeed.value; });
+      el.rangeBright.addEventListener('input', () => { el.valBright.textContent = el.rangeBright.value; });
+
+      el.modeButtons.forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const nextMode = btn.dataset.mode;
+          ui.mode = nextMode;
+          ui.power = 1;
+          sendDisplay({ mode: nextMode, power: 1 }, `Đã chuyển nguồn: ${MODE_LABELS[nextMode]}`);
+        });
+      });
+
+      el.btnPower.addEventListener('click', () => {
+        const nextPower = ui.power ? 0 : 1;
+        ui.power = nextPower;
+        sendDisplay({ power: nextPower }, nextPower ? 'Đã bật đèn LED' : 'Đã tắt đèn LED');
+      });
+
+      el.displayForm.addEventListener('submit', (e) => {
+        e.preventDefault();
+        sendDisplay();
+      });
+
+      el.btnRefreshGold.addEventListener('click', refreshGold);
+    }
+
+    /** Khoi tao ket noi Socket.IO cung domain */
+    function initSocket() {
+      const socket = io();
+      socket.on('connect', () => {
+        el.wsPill.classList.add('ok');
+        el.wsText.textContent = 'Realtime OK';
+      });
+      socket.on('disconnect', () => {
+        el.wsPill.classList.remove('ok');
+        el.wsText.textContent = 'Mất kết nối WS';
+      });
+      socket.on('state', renderState);
+      socket.on('sensor', renderSensor);
+      socket.on('device', renderDevice);
+    }
+
+    // Khoi chay ung dung
+    bindEvents();
+    initSocket();
+    fetch('/api/state').then((r) => r.json()).then(renderState).catch(() => {});
+  </script>
+</body>
+</html>

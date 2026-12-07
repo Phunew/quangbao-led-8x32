@@ -2,12 +2,18 @@
   "name": "quangbao-led-8x32",
   "version": "1.0.0",
   "private": true,
-  "description": "He thong hien thi ma tran den quang bao 8x32 (Render single Web Service)",
+  "description": "He thong hien thi ma tran den quang bao 8x32 - Ban toi gian 3 file",
+  "main": "server.js",
   "engines": {
-    "node": ">=22.14.0"
+    "node": ">=18.0.0"
   },
   "scripts": {
-    "build": "npm --prefix frontend install && npm --prefix frontend run build && npm --prefix backend install",
-    "start": "npm --prefix backend start"
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "cors": "^2.8.5",
+    "express": "^4.21.2",
+    "mqtt": "^5.10.4",
+    "socket.io": "^4.8.1"
   }
 }

@@ -1,17 +1,8 @@
 # Dependencies
 node_modules/
 
-# SQLite database & WAL temp files
-backend/database.sqlite
-backend/database.sqlite-wal
-backend/database.sqlite-shm
-
-# Environment files
-backend/.env
-frontend/.env
-
-# Frontend build output
-frontend/dist/
+# File lich su sinh tu dong
+history.json
 
 # Logs
 *.log
