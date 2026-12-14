@@ -50,8 +50,20 @@
     .btn { padding: 9px 16px; border-radius: 8px; border: 1px solid transparent; font-size: 0.88rem; font-weight: 600; cursor: pointer; white-space: nowrap; }
     .btn-primary { background: var(--primary); color: #fff; }
     .btn-primary:hover { background: var(--primary-hover); }
+    .btn-secondary { background: var(--subtle); color: #1e293b; border-color: #cbd5e1; }
+    .btn-secondary:hover { background: #e2e8f0; }
     .btn-on { background: var(--success); color: #fff; }
     .btn-off { background: #fef2f2; color: var(--danger); border-color: #fecaca; }
+    .btn-group { display: flex; gap: 8px; flex-wrap: wrap; }
+    .report-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin-bottom: 14px; }
+    .report-box { background: var(--subtle); border: 1px solid var(--border); border-radius: 10px; padding: 11px 13px; }
+    .report-box .r-title { font-size: 0.76rem; color: var(--muted); font-weight: 600; display: block; }
+    .report-box .r-main { font-size: 1.05rem; font-weight: 700; display: block; margin-top: 3px; }
+    .report-box .r-sub { font-size: 0.75rem; color: var(--muted); display: block; margin-top: 3px; }
+    .chart-wrap { background: var(--subtle); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; }
+    .chart-legend { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; font-size: 0.78rem; color: var(--muted); margin-bottom: 6px; }
+    .legend-dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 4px; vertical-align: middle; }
+    #bieuDoCamBien { display: block; width: 100%; height: 180px; }
     .table-wrap { overflow-x: auto; }
     table { width: 100%; border-collapse: collapse; font-size: 0.83rem; }
     th, td { padding: 8px 10px; border-bottom: 1px solid var(--border); text-align: left; }
@@ -62,8 +74,8 @@
     .b-btn { background: #fef3c7; color: #b45309; }
     .b-mode { background: #f1f5f9; color: #334155; }
     #thongBao { position: fixed; right: 18px; bottom: 18px; padding: 10px 16px; border-radius: 10px; color: #fff; font-weight: 600; font-size: 0.86rem; box-shadow: 0 8px 20px rgba(15, 23, 42, 0.22); display: none; z-index: 99; }
-    @media (max-width: 860px) { .status-grid, .mode-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .controls-3 { grid-template-columns: 1fr; } }
-    @media (max-width: 520px) { .status-grid, .mode-grid { grid-template-columns: 1fr; } .row-input { flex-direction: column; } }
+    @media (max-width: 860px) { .status-grid, .mode-grid, .report-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .controls-3 { grid-template-columns: 1fr; } }
+    @media (max-width: 520px) { .status-grid, .mode-grid, .report-grid { grid-template-columns: 1fr; } .row-input { flex-direction: column; } }
   </style>
 </head>
 <body>
@@ -157,6 +169,51 @@
 
     <section class="card">
       <div class="card-top">
+        <div>
+          <h2>Báo cáo thống kê (Báo cáo TK)</h2>
+          <div id="moTaBaoCao" class="card-meta">Thống kê trên tối đa 200 mẫu DHT11 gần nhất</div>
+        </div>
+        <div class="btn-group">
+          <button id="nutLamMoiBaoCao" type="button" class="btn btn-secondary">Làm mới TK</button>
+          <button id="nutXuatCsv" type="button" class="btn btn-primary">Xuất CSV</button>
+        </div>
+      </div>
+      <div class="report-grid">
+        <div class="report-box">
+          <span class="r-title">Nhiệt độ Trung bình</span>
+          <strong id="tkNhietTb" class="r-main">-- °C</strong>
+          <span id="tkNhietBien" class="r-sub">Cao nhất: -- · Thấp nhất: --</span>
+        </div>
+        <div class="report-box">
+          <span class="r-title">Độ ẩm Trung bình</span>
+          <strong id="tkAmTb" class="r-main">-- %</strong>
+          <span id="tkAmBien" class="r-sub">Cao nhất: -- · Thấp nhất: --</span>
+        </div>
+        <div class="report-box">
+          <span class="r-title">Số lần vượt 35°C</span>
+          <strong id="tkVuot35" class="r-main">0 lần</strong>
+          <span id="tkSoMau" class="r-sub">Đã ghi nhận 0 mẫu DHT11</span>
+        </div>
+        <div class="report-box">
+          <span class="r-title">Tổng số lệnh điều khiển</span>
+          <strong id="tkTongLenh" class="r-main">0 lệnh</strong>
+          <span id="tkGioBaoCao" class="r-sub">Chưa cập nhật</span>
+        </div>
+      </div>
+      <div class="chart-wrap">
+        <div class="chart-legend">
+          <span>Biểu đồ 30 mẫu cảm biến DHT11 gần nhất</span>
+          <span>
+            <span class="legend-dot" style="background:#ef4444"></span>Nhiệt độ (°C) &nbsp;
+            <span class="legend-dot" style="background:#2563eb"></span>Độ ẩm (%)
+          </span>
+        </div>
+        <canvas id="bieuDoCamBien" width="960" height="180"></canvas>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="card-top">
         <h2>Lịch sử 20 lệnh gần nhất</h2>
         <span id="soLuongLichSu" class="card-meta">0 bản ghi</span>
       </div>
@@ -220,11 +277,17 @@
     };
     const layPhanTu = (maId) => document.getElementById(maId);
     const cacNutCheDo = document.querySelectorAll('.mode-btn');
-    let maKhungHinh = 0, boDemThongBao = null;
+    let maKhungHinh = 0, boDemThongBao = null, duLieuBaoCao = null;
 
     function chuyenChuKhongDau(chuoi) {
       return String(chuoi || '').replace(/đ/g, 'd').replace(/Đ/g, 'D').normalize('NFD').replace(/[\u0300-\u036f]/g, '')
         .toUpperCase().replace(/[^\x20-\x7E]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 100);
+    }
+
+    function dinhDangSo(giaTri, donVi) {
+      return giaTri !== null && giaTri !== undefined && Number.isFinite(Number(giaTri))
+        ? `${Number(giaTri).toFixed(1)}${donVi}`
+        : `--${donVi}`;
     }
 
     function hienThongBao(noiDung, mauNen = '#059669') {
@@ -329,6 +392,142 @@
       maKhungHinh = requestAnimationFrame(capNhatKhung);
     }
 
+    function veBieuDoCamBien(danhSachMau) {
+      const khung = layPhanTu('bieuDoCamBien'), but = khung.getContext('2d');
+      const w = khung.width, h = khung.height, leTrai = 42, lePhai = 16, leTren = 14, leDuoi = 26;
+      const rong = w - leTrai - lePhai, cao = h - leTren - leDuoi;
+      but.clearRect(0, 0, w, h);
+      but.fillStyle = '#ffffff';
+      but.fillRect(0, 0, w, h);
+
+      but.strokeStyle = '#e2e8f0';
+      but.lineWidth = 1;
+      but.font = '11px Segoe UI, sans-serif';
+      but.fillStyle = '#64748b';
+      for (let i = 0; i <= 4; i++) {
+        const y = leTren + (cao * i) / 4;
+        const giaTri = 100 - i * 25;
+        but.beginPath();
+        but.moveTo(leTrai, y);
+        but.lineTo(w - lePhai, y);
+        but.stroke();
+        but.fillText(String(giaTri), 8, y + 4);
+      }
+
+      if (!Array.isArray(danhSachMau) || danhSachMau.length === 0) {
+        but.fillStyle = '#94a3b8';
+        but.font = '13px Segoe UI, sans-serif';
+        but.fillText('Chưa có mẫu cảm biến DHT11 để vẽ biểu đồ', leTrai + 20, leTren + cao / 2);
+        return;
+      }
+
+      const veDuong = (khoa, mau) => {
+        but.strokeStyle = mau;
+        but.lineWidth = 2.2;
+        but.beginPath();
+        danhSachMau.forEach((mau, idx) => {
+          const x = danhSachMau.length === 1 ? leTrai + rong / 2 : leTrai + (idx / (danhSachMau.length - 1)) * rong;
+          const v = Math.max(0, Math.min(100, Number(mau[khoa]) || 0));
+          const y = leTren + cao - (v / 100) * cao;
+          if (idx === 0) but.moveTo(x, y);
+          else but.lineTo(x, y);
+        });
+        but.stroke();
+        but.fillStyle = mau;
+        danhSachMau.forEach((mau, idx) => {
+          const x = danhSachMau.length === 1 ? leTrai + rong / 2 : leTrai + (idx / (danhSachMau.length - 1)) * rong;
+          const v = Math.max(0, Math.min(100, Number(mau[khoa]) || 0));
+          const y = leTren + cao - (v / 100) * cao;
+          but.beginPath();
+          but.arc(x, y, 3, 0, Math.PI * 2);
+          but.fill();
+        });
+      };
+
+      veDuong('hum', '#2563eb');
+      veDuong('temp', '#ef4444');
+
+      but.fillStyle = '#64748b';
+      but.font = '10px Consolas, monospace';
+      const mocDau = (danhSachMau[0].time || '').split(' ')[0];
+      const mocCuoi = (danhSachMau[danhSachMau.length - 1].time || '').split(' ')[0];
+      but.fillText(mocDau, leTrai, h - 7);
+      but.fillText(mocCuoi, Math.max(leTrai + 70, w - lePhai - 62), h - 7);
+    }
+
+    function capNhatBaoCaoThongKe(baoCao) {
+      if (!baoCao || !baoCao.thongKeCamBien) return;
+      duLieuBaoCao = baoCao;
+      const tk = baoCao.thongKeCamBien;
+      layPhanTu('tkNhietTb').textContent = dinhDangSo(tk.nhietDoTrungBinh, ' °C');
+      layPhanTu('tkNhietBien').textContent = `Cao nhất: ${dinhDangSo(tk.nhietDoCaoNhat, '°C')} · Thấp nhất: ${dinhDangSo(tk.nhietDoThapNhat, '°C')}`;
+      layPhanTu('tkAmTb').textContent = dinhDangSo(tk.doAmTrungBinh, ' %');
+      layPhanTu('tkAmBien').textContent = `Cao nhất: ${dinhDangSo(tk.doAmCaoNhat, '%')} · Thấp nhất: ${dinhDangSo(tk.doAmThapNhat, '%')}`;
+      layPhanTu('tkVuot35').textContent = `${tk.soLanVuot35Do || 0} lần`;
+      layPhanTu('tkVuot35').className = 'r-main ' + ((tk.soLanVuot35Do || 0) > 0 ? 'text-err' : 'text-ok');
+      layPhanTu('tkSoMau').textContent = `Đã ghi nhận ${baoCao.tongSoMauCamBien || 0} mẫu DHT11`;
+      layPhanTu('tkTongLenh').textContent = `${baoCao.tongSoLenh || 0} lệnh`;
+      layPhanTu('tkGioBaoCao').textContent = `Cập nhật: ${baoCao.thoiGianTao || '--'}`;
+      veBieuDoCamBien(baoCao.mauGanNhat || []);
+    }
+
+    async function taiBaoCaoThongKe(hienThongBaoXong = false) {
+      try {
+        const baoCao = await (await fetch('/api/report')).json();
+        capNhatBaoCaoThongKe(baoCao);
+        if (hienThongBaoXong) hienThongBao('Đã cập nhật báo cáo thống kê', '#059669');
+      } catch {
+        if (hienThongBaoXong) hienThongBao('Không tải được báo cáo thống kê', '#dc2626');
+      }
+    }
+
+    function bocGiaTriCsv(giaTri) {
+      const chuoi = giaTri === null || giaTri === undefined ? '' : String(giaTri);
+      return `"${chuoi.replace(/"/g, '""')}"`;
+    }
+
+    async function xuatLichSuCsv() {
+      try {
+        const baoCao = await (await fetch('/api/report')).json();
+        capNhatBaoCaoThongKe(baoCao);
+        const tk = baoCao.thongKeCamBien || {};
+        const cacDong = [
+          ['BAO CAO THONG KE HE THONG QUANG BAO LED 8x32'],
+          ['Thoi gian xuat', baoCao.thoiGianTao || ''],
+          ['Tong so lenh dieu khien', baoCao.tongSoLenh || 0],
+          ['Tong so mau DHT11', baoCao.tongSoMauCamBien || 0],
+          ['Nhiet do TB / Cao nhat / Thap nhat (C)', tk.nhietDoTrungBinh ?? '', tk.nhietDoCaoNhat ?? '', tk.nhietDoThapNhat ?? ''],
+          ['Do am TB / Cao nhat / Thap nhat (%)', tk.doAmTrungBinh ?? '', tk.doAmCaoNhat ?? '', tk.doAmThapNhat ?? ''],
+          ['So lan nhiet do vuot 35C', tk.soLanVuot35Do || 0],
+          [],
+          ['LICH SU LENH DIEU KHIEN'],
+          ['Thoi gian', 'Nguon', 'Che do', 'Nguon LED', 'Noi dung hien thi', 'Hieu ung', 'Toc do', 'Do sang', 'Nhiet do', 'Do am', 'Ghi chu'],
+          ...(baoCao.lichSuLenh || []).map((d) => [
+            d.time || '', d.source || '', d.mode || '', d.power ? 'BAT' : 'TAT',
+            d.text || '', d.effect || '', d.speed ?? '', d.brightness ?? '',
+            d.temp ?? '', d.hum ?? '', d.note || ''
+          ]),
+          [],
+          ['30 MAU CAM BIEN DHT11 GAN NHAT'],
+          ['Thoi gian', 'Nhiet do (C)', 'Do am (%)'],
+          ...(baoCao.mauGanNhat || []).map((m) => [m.time || '', m.temp ?? '', m.hum ?? ''])
+        ];
+        const noiDungCsv = '\uFEFF' + cacDong.map((dong) => dong.map(bocGiaTriCsv).join(',')).join('\r\n');
+        const tep = new Blob([noiDungCsv], { type: 'text/csv;charset=utf-8;' });
+        const duongDan = URL.createObjectURL(tep);
+        const theTai = document.createElement('a');
+        theTai.href = duongDan;
+        theTai.download = 'bao_cao_quang_bao.csv';
+        document.body.appendChild(theTai);
+        theTai.click();
+        document.body.removeChild(theTai);
+        URL.revokeObjectURL(duongDan);
+        hienThongBao('Đã xuất file bao_cao_quang_bao.csv', '#059669');
+      } catch {
+        hienThongBao('Lỗi khi xuất file CSV', '#dc2626');
+      }
+    }
+
     function capNhatTheThietBi(duLieuThietBi) {
       if (!duLieuThietBi) return;
       layPhanTu('theThietBi').textContent = duLieuThietBi.online ? 'Online' : 'Offline';
@@ -392,6 +591,7 @@
       }
       capNhatBangLichSu(duLieu.logs);
       chayHieuUngLed();
+      taiBaoCaoThongKe(false);
     }
 
     async function guiLenhHienThi(ghiDe = {}, thongBaoThanhCong = 'Đã gửi lệnh xuống bảng LED 8×32') {
@@ -451,15 +651,18 @@
     });
     layPhanTu('bieuMauDieuKhien').addEventListener('submit', (suKien) => { suKien.preventDefault(); guiLenhHienThi(); });
     layPhanTu('nutLamMoiVang').addEventListener('click', lamMoiGiaVang);
+    layPhanTu('nutLamMoiBaoCao').addEventListener('click', () => taiBaoCaoThongKe(true));
+    layPhanTu('nutXuatCsv').addEventListener('click', xuatLichSuCsv);
 
     const kenhSocket = io();
     kenhSocket.on('connect', () => { layPhanTu('vienTrangThaiWs').classList.add('ok'); layPhanTu('chuTrangThaiWs').textContent = 'Realtime OK'; });
     kenhSocket.on('disconnect', () => { layPhanTu('vienTrangThaiWs').classList.remove('ok'); layPhanTu('chuTrangThaiWs').textContent = 'Mất kết nối WS'; });
     kenhSocket.on('state', capNhatGiaoDien);
-    kenhSocket.on('sensor', capNhatTheCamBien);
+    kenhSocket.on('sensor', (duLieuCamBien) => { capNhatTheCamBien(duLieuCamBien); taiBaoCaoThongKe(false); });
     kenhSocket.on('device', capNhatTheThietBi);
 
     fetch('/api/state').then((phanHoi) => phanHoi.json()).then(capNhatGiaoDien).catch(() => {});
+    taiBaoCaoThongKe(false);
   </script>
 </body>
 </html>

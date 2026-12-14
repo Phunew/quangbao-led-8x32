@@ -18,6 +18,9 @@ const CHU_DE_MQTT = {
 };
 const TEP_LICH_SU = path.join(__dirname, 'history.json');
 const SO_LICH_SU_TOI_DA = 20;
+const SO_MAU_CAM_BIEN_TOI_DA = 200;
+const SO_MAU_BIEU_DO = 30;
+const NGUONG_CANH_BAO_NHIET_DO = 35;
 const THOI_GIAN_MAT_KET_NOI_MS = 35000;
 const CHU_KY_GIA_VANG_MS = 15 * 60 * 1000;
 const DANH_SACH_NGUON_VANG = [
@@ -61,6 +64,8 @@ let giaVang = {
   updatedAt: null,
 };
 let danhSachLichSu = [];
+let lichSuCamBien = [];
+let tongSoLenh = 0;
 let lenhCuoiCung = null;
 
 function chuyenChuKhongDau(chuoiVao, doDaiToiDa = 100) {
@@ -97,7 +102,10 @@ function napLichSuTuTep() {
   try {
     if (!fs.existsSync(TEP_LICH_SU)) return;
     const duLieu = JSON.parse(fs.readFileSync(TEP_LICH_SU, 'utf8'));
-    if (Array.isArray(duLieu)) danhSachLichSu = duLieu.slice(0, SO_LICH_SU_TOI_DA);
+    if (Array.isArray(duLieu)) {
+      danhSachLichSu = duLieu.slice(0, SO_LICH_SU_TOI_DA);
+      tongSoLenh = danhSachLichSu.length;
+    }
   } catch {}
 }
 
@@ -116,11 +124,68 @@ function luuThemLichSu(nguon, ghiChu) {
     hum: camBien.hum,
     note: ghiChu,
   };
+  tongSoLenh += 1;
   danhSachLichSu = [banGhi, ...danhSachLichSu].slice(0, SO_LICH_SU_TOI_DA);
   try {
     fs.writeFileSync(TEP_LICH_SU, JSON.stringify(danhSachLichSu, null, 2), 'utf8');
   } catch {}
   return banGhi;
+}
+
+function luuMauCamBien(nhietDo, doAm, thoiGian) {
+  lichSuCamBien.push({ temp: nhietDo, hum: doAm, time: thoiGian, ts: Date.now() });
+  if (lichSuCamBien.length > SO_MAU_CAM_BIEN_TOI_DA) {
+    lichSuCamBien = lichSuCamBien.slice(-SO_MAU_CAM_BIEN_TOI_DA);
+  }
+}
+
+function taoBaoCaoThongKe() {
+  const soMau = lichSuCamBien.length;
+  let thongKeCamBien = {
+    nhietDoTrungBinh: null,
+    nhietDoCaoNhat: null,
+    nhietDoThapNhat: null,
+    doAmTrungBinh: null,
+    doAmCaoNhat: null,
+    doAmThapNhat: null,
+    soLanVuot35Do: 0,
+  };
+  if (soMau > 0) {
+    let tongNhiet = 0;
+    let tongAm = 0;
+    let nhietMax = -Infinity;
+    let nhietMin = Infinity;
+    let amMax = -Infinity;
+    let amMin = Infinity;
+    let soLanVuot = 0;
+    for (const mau of lichSuCamBien) {
+      tongNhiet += mau.temp;
+      tongAm += mau.hum;
+      if (mau.temp > nhietMax) nhietMax = mau.temp;
+      if (mau.temp < nhietMin) nhietMin = mau.temp;
+      if (mau.hum > amMax) amMax = mau.hum;
+      if (mau.hum < amMin) amMin = mau.hum;
+      if (mau.temp > NGUONG_CANH_BAO_NHIET_DO) soLanVuot += 1;
+    }
+    thongKeCamBien = {
+      nhietDoTrungBinh: Math.round((tongNhiet / soMau) * 10) / 10,
+      nhietDoCaoNhat: nhietMax,
+      nhietDoThapNhat: nhietMin,
+      doAmTrungBinh: Math.round((tongAm / soMau) * 10) / 10,
+      doAmCaoNhat: amMax,
+      doAmThapNhat: amMin,
+      soLanVuot35Do: soLanVuot,
+    };
+  }
+  return {
+    ok: true,
+    thoiGianTao: layGioVietNam(),
+    tongSoLenh: Math.max(tongSoLenh, danhSachLichSu.length),
+    tongSoMauCamBien: soMau,
+    thongKeCamBien,
+    mauGanNhat: lichSuCamBien.slice(-SO_MAU_BIEU_DO),
+    lichSuLenh: danhSachLichSu,
+  };
 }
 
 function taoChuoiHienThi(cheDo = trangThai.mode, chuTuyChinh = trangThai.text) {
@@ -293,6 +358,7 @@ khachMqtt.on('message', (chuDe, boDem) => {
     camBien.temp = Math.round(nhietDo * 10) / 10;
     camBien.hum = Math.round(doAm * 10) / 10;
     camBien.updatedAt = layGioVietNam();
+    luuMauCamBien(camBien.temp, camBien.hum, camBien.updatedAt);
     thietBi.online = true;
     thietBi.lastSeenAt = Date.now();
     thietBi.lastSensorAt = Date.now();
@@ -351,6 +417,7 @@ ungDung.get('/api/state', (yeuCau, phanHoi) => phanHoi.json(layTrangThaiDayDu())
 ungDung.post('/api/display', (yeuCau, phanHoi) => phanHoi.json({ ok: true, ...capNhatHienThi(yeuCau.body || {}, 'WEB') }));
 ungDung.post('/api/gold/refresh', async (yeuCau, phanHoi) => phanHoi.json(await layGiaVangSjc(true)));
 ungDung.get('/api/logs', (yeuCau, phanHoi) => phanHoi.json({ items: danhSachLichSu, total: danhSachLichSu.length }));
+ungDung.get('/api/report', (yeuCau, phanHoi) => phanHoi.json(taoBaoCaoThongKe()));
 ungDung.get('*', (yeuCau, phanHoi, tiepTheo) => {
   if (yeuCau.path.startsWith('/api') || yeuCau.path.startsWith('/socket.io')) return tiepTheo();
   phanHoi.sendFile(path.join(__dirname, 'public', 'index.html'));

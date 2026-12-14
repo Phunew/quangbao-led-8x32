@@ -2,7 +2,7 @@
 #include <PubSubClient.h>
 #include <ArduinoJson.h>
 
-#define WIFI_TEN "Xiaomi11T"
+#define WIFI_TEN "Xiaomi 11T"
 #define WIFI_MAT_KHAU "22222222"
 #define MAY_CHU_MQTT "broker.hivemq.com"
 #define CONG_MQTT 1883

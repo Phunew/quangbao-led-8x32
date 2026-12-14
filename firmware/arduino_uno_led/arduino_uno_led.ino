@@ -13,10 +13,6 @@
 #define CHAN_UART_RX 4
 #define CHAN_UART_TX 3
 #define TOC_DO_UART 9600
-#define CHAN_NUT_CHE_DO 5
-#define CHAN_NUT_CHUC_NANG 6
-#define CHONG_DOI_MS 200UL
-#define GIU_NUT_MS 1500UL
 #define CHU_KY_CAM_BIEN_MS 5000UL
 #define KICH_THUOC_DEM_UART 200
 #define DO_DAI_CHU_TOI_DA 100
@@ -35,11 +31,6 @@ char boDemNhan[KICH_THUOC_DEM_UART];
 uint8_t viTriNhan = 0;
 bool biTranBoDem = false;
 unsigned long mocDocCamBienMs = 0;
-
-bool nutCheDoTruoc = HIGH, nutCheDoOnDinh = HIGH;
-unsigned long mocDoiCheDoMs = 0, mocBamCheDoMs = 0;
-bool nutChucNangTruoc = HIGH, nutChucNangOnDinh = HIGH, daKichHoatGiuNut = false;
-unsigned long mocDoiChucNangMs = 0, mocBatDauGiuMs = 0, mocBamChucNangMs = 0;
 
 struct CauHinhHieuUng {
   const char* ma;
@@ -197,42 +188,6 @@ void docLienTucUart() {
   }
 }
 
-void guiSuKienNutBam(const __FlashStringHelper* hanhDong) {
-  congEsp32.print(F("{\"type\":\"button\",\"action\":\""));
-  congEsp32.print(hanhDong);
-  congEsp32.println(F("\"}"));
-}
-
-void kiemTraNutBam(unsigned long hienTaiMs) {
-  bool trangThaiCheDo = digitalRead(CHAN_NUT_CHE_DO);
-  if (trangThaiCheDo != nutCheDoTruoc) { nutCheDoTruoc = trangThaiCheDo; mocDoiCheDoMs = hienTaiMs; }
-  if ((hienTaiMs - mocDoiCheDoMs) >= 30UL && trangThaiCheDo != nutCheDoOnDinh) {
-    nutCheDoOnDinh = trangThaiCheDo;
-    if (nutCheDoOnDinh == LOW && (hienTaiMs - mocBamCheDoMs) >= CHONG_DOI_MS) {
-      mocBamCheDoMs = hienTaiMs;
-      guiSuKienNutBam(F("TOGGLE_MODE"));
-    }
-  }
-
-  bool trangThaiChucNang = digitalRead(CHAN_NUT_CHUC_NANG);
-  if (trangThaiChucNang != nutChucNangTruoc) { nutChucNangTruoc = trangThaiChucNang; mocDoiChucNangMs = hienTaiMs; }
-  if ((hienTaiMs - mocDoiChucNangMs) >= 30UL && trangThaiChucNang != nutChucNangOnDinh) {
-    nutChucNangOnDinh = trangThaiChucNang;
-    if (nutChucNangOnDinh == LOW) {
-      mocBatDauGiuMs = hienTaiMs;
-      daKichHoatGiuNut = false;
-    } else if (!daKichHoatGiuNut && (hienTaiMs - mocBamChucNangMs) >= CHONG_DOI_MS) {
-      mocBamChucNangMs = hienTaiMs;
-      guiSuKienNutBam(F("NEXT_SCENARIO"));
-    }
-  }
-  if (nutChucNangOnDinh == LOW && !daKichHoatGiuNut && (hienTaiMs - mocBatDauGiuMs) >= GIU_NUT_MS) {
-    daKichHoatGiuNut = true;
-    mocBamChucNangMs = hienTaiMs;
-    guiSuKienNutBam(F("TOGGLE_POWER"));
-  }
-}
-
 void docCamBienDht(unsigned long hienTaiMs) {
   if ((hienTaiMs - mocDocCamBienMs) < CHU_KY_CAM_BIEN_MS) return;
   mocDocCamBienMs = hienTaiMs;
@@ -247,8 +202,6 @@ void docCamBienDht(unsigned long hienTaiMs) {
 
 void setup() {
   Serial.begin(115200);
-  pinMode(CHAN_NUT_CHE_DO, INPUT_PULLUP);
-  pinMode(CHAN_NUT_CHUC_NANG, INPUT_PULLUP);
   congEsp32.begin(TOC_DO_UART);
   camBienDht.begin();
   manHinhLed.begin();
@@ -261,7 +214,5 @@ void loop() {
   docLienTucUart();
   if (nguonLed && manHinhLed.displayAnimate() && strcmp(hieuUngHienTai, "ST") != 0) manHinhLed.displayReset();
   docLienTucUart();
-  unsigned long hienTaiMs = millis();
-  kiemTraNutBam(hienTaiMs);
-  docCamBienDht(hienTaiMs);
+  docCamBienDht(millis());
 }
