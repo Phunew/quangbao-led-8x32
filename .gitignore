@@ -1,10 +1,19 @@
 # Dependencies
 node_modules/
 
+# Tai lieu va script cuc bo
+*.docx
+*.pdf
+start.bat
+
 # File lich su va co so du lieu sinh tu dong
 history.json
 database/*.db
 database/*.db-*
+
+# Logs
+*.log
+
 
 # Logs
 *.log
