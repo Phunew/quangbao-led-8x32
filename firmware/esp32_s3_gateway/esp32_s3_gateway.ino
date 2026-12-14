@@ -1,25 +1,29 @@
 #include <WiFi.h>
+#include <WiFiManager.h>
 #include <PubSubClient.h>
 #include <ArduinoJson.h>
 
-#define WIFI_TEN "Xiaomi 11T"
-#define WIFI_MAT_KHAU "22222222"
 #define MAY_CHU_MQTT "broker.hivemq.com"
 #define CONG_MQTT 1883
 #define TIEN_TO_TOPIC "quangbao_esp32s3_duongphu/"
+#define TEN_WIFI_CAU_HINH "QuangBao_LED_Setup"
+#define MAT_KHAU_CAU_HINH "12345678"
+#define CHAN_NUT_BOOT 0
 #define CHAN_UART_RX 8
 #define CHAN_UART_TX 9
 #define TOC_DO_UART 9600
 #define CHU_KY_THU_MQTT_MS 5000UL
 #define CHU_KY_THU_WIFI_MS 15000UL
 #define CHU_KY_NHIP_TIM_MS 15000UL
+#define GIU_NUT_XOA_WIFI_MS 3000UL
 #define KICH_THUOC_DEM_UART 256
 
 WiFiClient ketNoiMang;
 PubSubClient khachMqtt(ketNoiMang);
+WiFiManager quanLyWifi;
 
-String chuDeLenh, chuDeTrangThai, chuDeCamBien, chuDeNutBam, maThietBiMqtt;
-unsigned long mocThuWifiMs = 0, mocThuMqttMs = 0, mocGuiNhipTimMs = 0;
+String chuDeLenh, chuDeTrangThai, chuDeCamBien, maThietBiMqtt;
+unsigned long mocThuWifiMs = 0, mocThuMqttMs = 0, mocGuiNhipTimMs = 0, mocGiuNutBootMs = 0;
 char boDemUart[KICH_THUOC_DEM_UART];
 size_t viTriUart = 0;
 bool biTranUart = false;
@@ -63,12 +67,39 @@ void nhanTinNhanMqtt(char* chuDe, byte* duLieu, unsigned int doDai) {
   }
 }
 
-void ketNoiWifi(unsigned long hienTaiMs) {
+void khoiTaoWifiDong() {
+  WiFi.mode(WIFI_STA);
+  WiFi.setSleep(false);
+  WiFi.setTxPower(WIFI_POWER_8_5dBm);
+  WiFi.setAutoReconnect(true);
+  quanLyWifi.setDebugOutput(false);
+  quanLyWifi.setConfigPortalTimeout(180);
+  if (!quanLyWifi.autoConnect(TEN_WIFI_CAU_HINH, MAT_KHAU_CAU_HINH)) {
+    delay(500);
+    ESP.restart();
+  }
+  WiFi.setSleep(false);
+  WiFi.setTxPower(WIFI_POWER_8_5dBm);
+}
+
+void kiemTraNutDoiWifi(unsigned long hienTaiMs) {
+  if (digitalRead(CHAN_NUT_BOOT) == LOW) {
+    if (mocGiuNutBootMs == 0) mocGiuNutBootMs = hienTaiMs;
+    if (hienTaiMs - mocGiuNutBootMs >= GIU_NUT_XOA_WIFI_MS) {
+      quanLyWifi.resetSettings();
+      delay(300);
+      ESP.restart();
+    }
+  } else {
+    mocGiuNutBootMs = 0;
+  }
+}
+
+void duyTriWifi(unsigned long hienTaiMs) {
   if (WiFi.status() == WL_CONNECTED) return;
   if (mocThuWifiMs == 0 || (hienTaiMs - mocThuWifiMs >= CHU_KY_THU_WIFI_MS)) {
     mocThuWifiMs = hienTaiMs;
-    WiFi.disconnect(false);
-    WiFi.begin(WIFI_TEN, WIFI_MAT_KHAU);
+    WiFi.reconnect();
   }
 }
 
@@ -101,7 +132,6 @@ void xuLyDongUart(const char* dong) {
   const char* loaiTin = goiJson["type"];
   if (!loaiTin) return;
   if (strcmp(loaiTin, "sensor") == 0) khachMqtt.publish(chuDeCamBien.c_str(), dong, false);
-  else if (strcmp(loaiTin, "button") == 0) khachMqtt.publish(chuDeNutBam.c_str(), dong, false);
 }
 
 void docCongSerial1() {
@@ -122,17 +152,17 @@ void docCongSerial1() {
 
 void setup() {
   Serial.begin(115200);
+  pinMode(CHAN_NUT_BOOT, INPUT_PULLUP);
   Serial1.setRxBufferSize(512);
   Serial1.begin(TOC_DO_UART, SERIAL_8N1, CHAN_UART_RX, CHAN_UART_TX);
   randomSeed((unsigned long)esp_random());
-  WiFi.mode(WIFI_STA);
-  WiFi.setAutoReconnect(true);
+
+  khoiTaoWifiDong();
 
   String tienTo = String(TIEN_TO_TOPIC);
   chuDeLenh = tienTo + "command";
   chuDeTrangThai = tienTo + "status";
   chuDeCamBien = tienTo + "sensor";
-  chuDeNutBam = tienTo + "button";
   maThietBiMqtt = taoMaThietBi();
 
   khachMqtt.setServer(MAY_CHU_MQTT, CONG_MQTT);
@@ -144,7 +174,8 @@ void setup() {
 
 void loop() {
   unsigned long hienTaiMs = millis();
-  ketNoiWifi(hienTaiMs);
+  kiemTraNutDoiWifi(hienTaiMs);
+  duyTriWifi(hienTaiMs);
   ketNoiMqtt(hienTaiMs);
   if (khachMqtt.connected()) {
     khachMqtt.loop();

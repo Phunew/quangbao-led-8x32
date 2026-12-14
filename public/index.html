@@ -273,7 +273,9 @@
       noiDungHienThi: 'XIN CHAO QUANG BAO LED 8X32',
       hieuUngHienThi: 'SL',
       tocDoChay: 55,
-      doSangLed: 8
+      doSangLed: 8,
+      nhietDo: null,
+      doAm: null
     };
     const layPhanTu = (maId) => document.getElementById(maId);
     const cacNutCheDo = document.querySelectorAll('.mode-btn');
@@ -303,6 +305,47 @@
       const chuKhongDau = chuyenChuKhongDau(layPhanTu('oNhapChu').value);
       layPhanTu('demKyTu').textContent = String(chuKhongDau.length);
       layPhanTu('xemTruocAscii').textContent = chuKhongDau || 'XIN CHAO';
+    }
+
+    function taoChuoiTheoCheDo(cheDo) {
+      if (cheDo === 'temp') {
+        return trangThaiGiaoDien.nhietDo !== null && Number.isFinite(trangThaiGiaoDien.nhietDo)
+          ? `NHIET DO: ${trangThaiGiaoDien.nhietDo.toFixed(1)} C`
+          : 'NHIET DO: CHO CAM BIEN';
+      }
+      if (cheDo === 'hum') {
+        return trangThaiGiaoDien.doAm !== null && Number.isFinite(trangThaiGiaoDien.doAm)
+          ? `DO AM: ${trangThaiGiaoDien.doAm.toFixed(1)} %`
+          : 'DO AM: CHO CAM BIEN';
+      }
+      if (cheDo === 'gold') {
+        const chuVang = layPhanTu('theGiaVang').textContent;
+        return chuVang && chuVang !== '--' ? chuyenChuKhongDau(`GIA VANG ${chuVang}`) : 'GIA VANG SJC';
+      }
+      return chuyenChuKhongDau(trangThaiGiaoDien.noiDungGoc || layPhanTu('oNhapChu').value) || 'XIN CHAO';
+    }
+
+    function taoLenhDuKien() {
+      const maHieuUng = trangThaiGiaoDien.hieuUngHienThi === 'PR' ? 'ST' : trangThaiGiaoDien.hieuUngHienThi === 'BL' ? 'FD' : trangThaiGiaoDien.hieuUngHienThi;
+      return {
+        p: trangThaiGiaoDien.nguonLed ? 1 : 0,
+        t: chuyenChuKhongDau(trangThaiGiaoDien.noiDungHienThi),
+        e: maHieuUng,
+        s: Number(trangThaiGiaoDien.tocDoChay),
+        b: Number(trangThaiGiaoDien.doSangLed)
+      };
+    }
+
+    function dongBoHienThiCamBienTrenLed() {
+      if (trangThaiGiaoDien.cheDo !== 'temp' && trangThaiGiaoDien.cheDo !== 'hum') return;
+      const chuoiMoi = taoChuoiTheoCheDo(trangThaiGiaoDien.cheDo);
+      trangThaiGiaoDien.noiDungHienThi = chuoiMoi;
+      if (document.activeElement !== layPhanTu('oNhapChu')) {
+        layPhanTu('oNhapChu').value = chuoiMoi;
+        capNhatXemTruoc();
+      }
+      layPhanTu('xemLenhJson').textContent = JSON.stringify(taoLenhDuKien());
+      chayHieuUngLed();
     }
 
     function chuyenChuThanhCotPixel(noiDung) {
@@ -535,14 +578,19 @@
       layPhanTu('moTaThietBi').textContent = duLieuThietBi.online ? 'Đã đồng bộ qua HiveMQ' : (duLieuThietBi.offlineReason || 'Mất kết nối');
     }
 
-    function capNhatTheCamBien(duLieuCamBien) {
+    function capNhatTheCamBien(duLieuCamBien, tuDongVeLed = false) {
       if (!duLieuCamBien) return;
-      layPhanTu('theNhietDo').textContent = duLieuCamBien.temp !== null && duLieuCamBien.temp !== undefined ? `${Number(duLieuCamBien.temp).toFixed(1)} °C` : '-- °C';
-      layPhanTu('theDoAm').textContent = duLieuCamBien.hum !== null && duLieuCamBien.hum !== undefined ? `${Number(duLieuCamBien.hum).toFixed(1)} %` : '-- %';
+      const nhietSo = duLieuCamBien.temp !== null && duLieuCamBien.temp !== undefined ? Number(duLieuCamBien.temp) : NaN;
+      const amSo = duLieuCamBien.hum !== null && duLieuCamBien.hum !== undefined ? Number(duLieuCamBien.hum) : NaN;
+      trangThaiGiaoDien.nhietDo = Number.isFinite(nhietSo) ? nhietSo : null;
+      trangThaiGiaoDien.doAm = Number.isFinite(amSo) ? amSo : null;
+      layPhanTu('theNhietDo').textContent = trangThaiGiaoDien.nhietDo !== null ? `${trangThaiGiaoDien.nhietDo.toFixed(1)} °C` : '-- °C';
+      layPhanTu('theDoAm').textContent = trangThaiGiaoDien.doAm !== null ? `${trangThaiGiaoDien.doAm.toFixed(1)} %` : '-- %';
       layPhanTu('moTaNhietDo').textContent = duLieuCamBien.updatedAt ? `Đọc lúc ${duLieuCamBien.updatedAt}` : 'Chờ cảm biến';
       layPhanTu('moTaDoAm').textContent = (trangThaiGiaoDien.cheDo === 'temp' || trangThaiGiaoDien.cheDo === 'hum')
         ? 'Tự động gửi ESP32 khi thay đổi'
         : 'Cập nhật mỗi 5 giây';
+      if (tuDongVeLed) dongBoHienThiCamBienTrenLed();
     }
 
     function capNhatBangLichSu(danhSach) {
@@ -562,14 +610,25 @@
       trangThaiGiaoDien.cheDo = duLieu.mode || 'custom';
       trangThaiGiaoDien.nguonLed = duLieu.power ? 1 : 0;
       trangThaiGiaoDien.noiDungGoc = duLieu.text || '';
-      trangThaiGiaoDien.noiDungHienThi = duLieu.displayText || 'CHO KET NOI...';
       trangThaiGiaoDien.hieuUngHienThi = duLieu.effect || 'SL';
       trangThaiGiaoDien.tocDoChay = Number(duLieu.speed ?? 55);
       trangThaiGiaoDien.doSangLed = Number(duLieu.brightness ?? 8);
 
+      capNhatTheThietBi(duLieu.device);
+      capNhatTheCamBien(duLieu.sensor, false);
+      if (duLieu.gold) {
+        layPhanTu('theGiaVang').textContent = duLieu.gold.displayText || '--';
+        layPhanTu('moTaGiaVang').textContent = `${duLieu.gold.source || ''} · ${duLieu.gold.updatedAt || ''}`;
+        layPhanTu('nhanVangDuPhong').style.display = duLieu.gold.stale ? 'inline' : 'none';
+      }
+
+      trangThaiGiaoDien.noiDungHienThi = duLieu.displayText || taoChuoiTheoCheDo(trangThaiGiaoDien.cheDo);
+
       cacNutCheDo.forEach((nut) => nut.classList.toggle('active', nut.dataset.mode === trangThaiGiaoDien.cheDo));
       if (document.activeElement !== layPhanTu('oNhapChu')) {
-        layPhanTu('oNhapChu').value = trangThaiGiaoDien.noiDungGoc;
+        layPhanTu('oNhapChu').value = trangThaiGiaoDien.cheDo === 'custom'
+          ? trangThaiGiaoDien.noiDungGoc
+          : trangThaiGiaoDien.noiDungHienThi;
         capNhatXemTruoc();
       }
       layPhanTu('chonHieuUng').value = trangThaiGiaoDien.hieuUngHienThi;
@@ -580,15 +639,8 @@
       layPhanTu('nutNguonLed').textContent = trangThaiGiaoDien.nguonLed ? 'Tắt LED' : 'Bật LED';
       layPhanTu('nutNguonLed').className = 'btn ' + (trangThaiGiaoDien.nguonLed ? 'btn-off' : 'btn-on');
       layPhanTu('thongTinLed').textContent = `Hiệu ứng: ${TEN_HIEU_UNG[trangThaiGiaoDien.hieuUngHienThi] || trangThaiGiaoDien.hieuUngHienThi} · Tốc độ: ${trangThaiGiaoDien.tocDoChay} · Độ sáng: ${trangThaiGiaoDien.doSangLed}/15 · Nguồn: ${trangThaiGiaoDien.nguonLed ? 'BẬT' : 'TẮT'}`;
-      layPhanTu('xemLenhJson').textContent = JSON.stringify(duLieu.lastCommand || {});
+      layPhanTu('xemLenhJson').textContent = JSON.stringify(duLieu.lastCommand || taoLenhDuKien());
 
-      capNhatTheThietBi(duLieu.device);
-      capNhatTheCamBien(duLieu.sensor);
-      if (duLieu.gold) {
-        layPhanTu('theGiaVang').textContent = duLieu.gold.displayText || '--';
-        layPhanTu('moTaGiaVang').textContent = `${duLieu.gold.source || ''} · ${duLieu.gold.updatedAt || ''}`;
-        layPhanTu('nhanVangDuPhong').style.display = duLieu.gold.stale ? 'inline' : 'none';
-      }
       capNhatBangLichSu(duLieu.logs);
       chayHieuUngLed();
       taiBaoCaoThongKe(false);
@@ -596,12 +648,16 @@
 
     async function guiLenhHienThi(ghiDe = {}, thongBaoThanhCong = 'Đã gửi lệnh xuống bảng LED 8×32') {
       try {
+        const cheDoGui = ghiDe.mode || trangThaiGiaoDien.cheDo;
+        const noiDungGui = ghiDe.text !== undefined
+          ? ghiDe.text
+          : (cheDoGui === 'custom' ? layPhanTu('oNhapChu').value : trangThaiGiaoDien.noiDungGoc);
         const phanHoi = await fetch('/api/display', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            mode: trangThaiGiaoDien.cheDo,
-            text: layPhanTu('oNhapChu').value,
+            mode: cheDoGui,
+            text: noiDungGui,
             effect: layPhanTu('chonHieuUng').value,
             speed: Number(layPhanTu('thanhTocDo').value),
             brightness: Number(layPhanTu('thanhDoSang').value),
@@ -610,6 +666,8 @@
           }),
         });
         if (!phanHoi.ok) throw new Error('Lỗi gửi lệnh');
+        const ketQua = await phanHoi.json();
+        if (ketQua && ketQua.state) capNhatGiaoDien(ketQua.state);
         hienThongBao(thongBaoThanhCong, '#059669');
       } catch (loi) {
         hienThongBao(loi.message, '#dc2626');
@@ -634,6 +692,7 @@
     layPhanTu('oNhapChu').addEventListener('input', () => {
       capNhatXemTruoc();
       trangThaiGiaoDien.cheDo = 'custom';
+      trangThaiGiaoDien.noiDungGoc = layPhanTu('oNhapChu').value;
       cacNutCheDo.forEach((nut) => nut.classList.toggle('active', nut.dataset.mode === 'custom'));
     });
     layPhanTu('thanhTocDo').addEventListener('input', () => { layPhanTu('giaTriTocDo').textContent = layPhanTu('thanhTocDo').value; });
@@ -642,6 +701,16 @@
       const cheDoMoi = nut.dataset.mode;
       trangThaiGiaoDien.cheDo = cheDoMoi;
       trangThaiGiaoDien.nguonLed = 1;
+      trangThaiGiaoDien.hieuUngHienThi = layPhanTu('chonHieuUng').value;
+      trangThaiGiaoDien.tocDoChay = Number(layPhanTu('thanhTocDo').value);
+      trangThaiGiaoDien.doSangLed = Number(layPhanTu('thanhDoSang').value);
+      const chuoiMoi = taoChuoiTheoCheDo(cheDoMoi);
+      trangThaiGiaoDien.noiDungHienThi = chuoiMoi;
+      cacNutCheDo.forEach((b) => b.classList.toggle('active', b.dataset.mode === cheDoMoi));
+      layPhanTu('oNhapChu').value = cheDoMoi === 'custom' ? trangThaiGiaoDien.noiDungGoc : chuoiMoi;
+      capNhatXemTruoc();
+      layPhanTu('xemLenhJson').textContent = JSON.stringify(taoLenhDuKien());
+      chayHieuUngLed();
       guiLenhHienThi({ mode: cheDoMoi, power: 1 }, `Đã chuyển nguồn: ${TEN_CHE_DO[cheDoMoi]}`);
     }));
     layPhanTu('nutNguonLed').addEventListener('click', () => {
@@ -658,7 +727,7 @@
     kenhSocket.on('connect', () => { layPhanTu('vienTrangThaiWs').classList.add('ok'); layPhanTu('chuTrangThaiWs').textContent = 'Realtime OK'; });
     kenhSocket.on('disconnect', () => { layPhanTu('vienTrangThaiWs').classList.remove('ok'); layPhanTu('chuTrangThaiWs').textContent = 'Mất kết nối WS'; });
     kenhSocket.on('state', capNhatGiaoDien);
-    kenhSocket.on('sensor', (duLieuCamBien) => { capNhatTheCamBien(duLieuCamBien); taiBaoCaoThongKe(false); });
+    kenhSocket.on('sensor', (duLieuCamBien) => { capNhatTheCamBien(duLieuCamBien, true); taiBaoCaoThongKe(false); });
     kenhSocket.on('device', capNhatTheThietBi);
 
     fetch('/api/state').then((phanHoi) => phanHoi.json()).then(capNhatGiaoDien).catch(() => {});

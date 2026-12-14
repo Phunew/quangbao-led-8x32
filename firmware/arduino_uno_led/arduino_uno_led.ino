@@ -193,11 +193,11 @@ void docCamBienDht(unsigned long hienTaiMs) {
   mocDocCamBienMs = hienTaiMs;
   float doAm = camBienDht.readHumidity(), nhietDo = camBienDht.readTemperature();
   if (isnan(doAm) || isnan(nhietDo)) return;
-  congEsp32.print(F("{\"type\":\"sensor\",\"temp\":"));
-  congEsp32.print(nhietDo, 1);
-  congEsp32.print(F(",\"hum\":"));
-  congEsp32.print(doAm, 1);
-  congEsp32.println(F("}"));
+  char chuoiNhiet[10], chuoiAm[10], goiCamBien[64];
+  dtostrf(nhietDo, 1, 1, chuoiNhiet);
+  dtostrf(doAm, 1, 1, chuoiAm);
+  snprintf(goiCamBien, sizeof(goiCamBien), "{\"type\":\"sensor\",\"temp\":%s,\"hum\":%s}", chuoiNhiet, chuoiAm);
+  congEsp32.println(goiCamBien);
 }
 
 void setup() {

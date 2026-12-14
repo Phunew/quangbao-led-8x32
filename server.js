@@ -189,8 +189,18 @@ function taoBaoCaoThongKe() {
 }
 
 function taoChuoiHienThi(cheDo = trangThai.mode, chuTuyChinh = trangThai.text) {
-  if (cheDo === 'temp') return camBien.temp !== null ? `NHIET DO: ${camBien.temp.toFixed(1)}C` : 'NHIET DO: --.-C';
-  if (cheDo === 'hum') return camBien.hum !== null ? `DO AM: ${camBien.hum.toFixed(1)}%` : 'DO AM: --.-%';
+  if (cheDo === 'temp') {
+    const nhietDo = Number(camBien.temp);
+    return camBien.temp !== null && camBien.temp !== undefined && Number.isFinite(nhietDo)
+      ? `NHIET DO: ${nhietDo.toFixed(1)} C`
+      : 'NHIET DO: CHO CAM BIEN';
+  }
+  if (cheDo === 'hum') {
+    const doAm = Number(camBien.hum);
+    return camBien.hum !== null && camBien.hum !== undefined && Number.isFinite(doAm)
+      ? `DO AM: ${doAm.toFixed(1)} %`
+      : 'DO AM: CHO CAM BIEN';
+  }
   if (cheDo === 'gold') return chuyenChuKhongDau(`GIA VANG ${giaVang.displayText}`, 100);
   return chuyenChuKhongDau(chuTuyChinh, 100) || 'XIN CHAO';
 }
