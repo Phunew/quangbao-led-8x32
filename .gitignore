@@ -1,8 +1,10 @@
 # Dependencies
 node_modules/
 
-# File lich su sinh tu dong
+# File lich su va co so du lieu sinh tu dong
 history.json
+database/*.db
+database/*.db-*
 
 # Logs
 *.log
