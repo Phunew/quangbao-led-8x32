@@ -107,6 +107,7 @@ void capNhatManHinhLed() {
   manHinhLed.setIntensity(doSangLed);
   if (!nguonLed) {
     manHinhLed.displayClear();
+    manHinhLed.displayReset();
     manHinhLed.displayShutdown(true);
     return;
   }
@@ -123,6 +124,8 @@ void capNhatManHinhLed() {
     }
   }
   if (!daKhop) strcpy(hieuUngHienTai, "SL");
+  manHinhLed.displayClear();
+  manHinhLed.displayReset();
   manHinhLed.displayText(noiDungHienThi, cauHinh->canLe, doTreMs, cauHinh->thoiGianDungMs, cauHinh->hieuUngVao, cauHinh->hieuUngRa);
   manHinhLed.displayReset();
 }
