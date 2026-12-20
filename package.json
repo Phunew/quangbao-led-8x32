@@ -11,6 +11,7 @@
     "start": "node server.js"
   },
   "dependencies": {
+    "@supabase/supabase-js": "^2.120.1",
     "cors": "^2.8.5",
     "express": "^4.21.2",
     "mqtt": "^5.10.4",
