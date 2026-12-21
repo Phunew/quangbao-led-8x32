@@ -173,11 +173,7 @@
       <div class="card-top">
         <div>
           <h2>Báo cáo thống kê (Báo cáo TK)</h2>
-          <div id="moTaBaoCao" class="card-meta">Thống kê dữ liệu cảm biến DHT11 lưu trên Supabase (24 giờ gần nhất)</div>
-        </div>
-        <div class="btn-group">
-          <button id="nutLamMoiBaoCao" type="button" class="btn btn-secondary">Làm mới TK</button>
-          <button id="nutXuatCsv" type="button" class="btn btn-primary">Xuất CSV</button>
+          <div id="moTaBaoCao" class="card-meta">Thống kê dữ liệu cảm biến DHT11 lưu trên Supabase (24 giờ gần nhất · tự động cập nhật)</div>
         </div>
       </div>
       <div class="report-grid">
@@ -576,61 +572,11 @@
       veBieuDoCamBien(baoCao.mauGanNhat || baoCao.chart || []);
     }
 
-    async function taiBaoCaoThongKe(hienThongBaoXong = false) {
+    async function taiBaoCaoThongKe() {
       try {
         const baoCao = await (await fetch('/api/report')).json();
         capNhatBaoCaoThongKe(baoCao);
-        if (hienThongBaoXong) hienThongBao('Đã cập nhật báo cáo thống kê', '#059669');
-      } catch {
-        if (hienThongBaoXong) hienThongBao('Không tải được báo cáo thống kê', '#dc2626');
-      }
-    }
-
-    function bocGiaTriCsv(giaTri) {
-      const chuoi = giaTri === null || giaTri === undefined ? '' : String(giaTri);
-      return `"${chuoi.replace(/"/g, '""')}"`;
-    }
-
-    async function xuatLichSuCsv() {
-      try {
-        const baoCao = await (await fetch('/api/report')).json();
-        capNhatBaoCaoThongKe(baoCao);
-        const tk = baoCao.thongKeCamBien || {};
-        const cacDong = [
-          ['BAO CAO THONG KE HE THONG QUANG BAO LED 8x32'],
-          ['Thoi gian xuat', baoCao.thoiGianTao || ''],
-          ['Tong so lenh dieu khien', baoCao.tongSoLenh || 0],
-          ['Tong so mau DHT11', baoCao.tongSoMauCamBien || 0],
-          ['Nhiet do TB / Cao nhat / Thap nhat (C)', tk.nhietDoTrungBinh ?? '', tk.nhietDoCaoNhat ?? '', tk.nhietDoThapNhat ?? ''],
-          ['Do am TB / Cao nhat / Thap nhat (%)', tk.doAmTrungBinh ?? '', tk.doAmCaoNhat ?? '', tk.doAmThapNhat ?? ''],
-          ['So lan nhiet do vuot 35C', tk.soLanVuot35Do || 0],
-          [],
-          ['LICH SU LENH DIEU KHIEN'],
-          ['Thoi gian', 'Nguon', 'Che do', 'Nguon LED', 'Noi dung hien thi', 'Hieu ung', 'Toc do', 'Do sang', 'Nhiet do', 'Do am', 'Ghi chu'],
-          ...(baoCao.lichSuLenh || []).map((d) => [
-            d.time || '', d.source || '', d.mode || '', d.power ? 'BAT' : 'TAT',
-            d.text || '', d.effect || '', d.speed ?? '', d.brightness ?? '',
-            d.temp ?? '', d.hum ?? '', d.note || ''
-          ]),
-          [],
-          ['30 MAU CAM BIEN DHT11 GAN NHAT'],
-          ['Thoi gian', 'Nhiet do (C)', 'Do am (%)'],
-          ...(baoCao.mauGanNhat || []).map((m) => [m.time || '', m.temp ?? '', m.hum ?? ''])
-        ];
-        const noiDungCsv = '\uFEFF' + cacDong.map((dong) => dong.map(bocGiaTriCsv).join(',')).join('\r\n');
-        const tep = new Blob([noiDungCsv], { type: 'text/csv;charset=utf-8;' });
-        const duongDan = URL.createObjectURL(tep);
-        const theTai = document.createElement('a');
-        theTai.href = duongDan;
-        theTai.download = 'bao_cao_quang_bao.csv';
-        document.body.appendChild(theTai);
-        theTai.click();
-        document.body.removeChild(theTai);
-        URL.revokeObjectURL(duongDan);
-        hienThongBao('Đã xuất file bao_cao_quang_bao.csv', '#059669');
-      } catch {
-        hienThongBao('Lỗi khi xuất file CSV', '#dc2626');
-      }
+      } catch {}
     }
 
     function capNhatTheThietBi(duLieuThietBi) {
@@ -809,18 +755,16 @@
       guiLenhHienThi();
     });
     layPhanTu('nutLamMoiVang').addEventListener('click', lamMoiGiaVang);
-    layPhanTu('nutLamMoiBaoCao').addEventListener('click', () => taiBaoCaoThongKe(true));
-    layPhanTu('nutXuatCsv').addEventListener('click', xuatLichSuCsv);
 
     const kenhSocket = io();
     kenhSocket.on('connect', () => { layPhanTu('vienTrangThaiWs').classList.add('ok'); layPhanTu('chuTrangThaiWs').textContent = 'Realtime OK'; });
     kenhSocket.on('disconnect', () => { layPhanTu('vienTrangThaiWs').classList.remove('ok'); layPhanTu('chuTrangThaiWs').textContent = 'Mất kết nối WS'; });
     kenhSocket.on('state', capNhatGiaoDien);
-    kenhSocket.on('sensor', (duLieuCamBien) => { capNhatTheCamBien(duLieuCamBien, true); taiBaoCaoThongKe(false); });
+    kenhSocket.on('sensor', (duLieuCamBien) => { capNhatTheCamBien(duLieuCamBien, true); taiBaoCaoThongKe(); });
     kenhSocket.on('device', capNhatTheThietBi);
 
     fetch('/api/state').then((phanHoi) => phanHoi.json()).then(capNhatGiaoDien).catch(() => {});
-    taiBaoCaoThongKe(false);
+    taiBaoCaoThongKe();
   </script>
 </body>
 </html>
