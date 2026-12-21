@@ -2,6 +2,7 @@
 #include <MD_MAX72XX.h>
 #include <DHT.h>
 #include <SoftwareSerial.h>
+#include <avr/pgmspace.h>
 
 #define LOAI_PHAN_CUNG MD_MAX72XX::FC16_HW
 #define SO_MODULE_LED 4
@@ -12,9 +13,13 @@
 #define LOAI_DHT DHT11
 #define CHAN_UART_RX 4
 #define CHAN_UART_TX 3
+#define CHAN_NUT_NGUON 5
+#define CHAN_NUT_CHE_DO 6
 #define TOC_DO_UART 9600
 #define CHU_KY_CAM_BIEN_MS 5000UL
-#define KICH_THUOC_DEM_UART 200
+#define CHONG_DOI_NUT_MS 230UL
+#define GIU_NUT_KICH_BAN_MS 1500UL
+#define KICH_THUOC_DEM_UART 220
 #define DO_DAI_CHU_TOI_DA 100
 
 MD_Parola manHinhLed(LOAI_PHAN_CUNG, CHAN_DIN, CHAN_CLK, CHAN_CS, SO_MODULE_LED);
@@ -31,6 +36,25 @@ char boDemNhan[KICH_THUOC_DEM_UART];
 uint8_t viTriNhan = 0;
 bool biTranBoDem = false;
 unsigned long mocDocCamBienMs = 0;
+
+float nhietDoGanNhat = 0.0f;
+float doAmGanNhat = 0.0f;
+bool daCoCamBien = false;
+
+uint8_t cheDoCucBo = 0;
+uint8_t viTriKichBanCucBo = 0;
+bool trangThaiTruocD5 = HIGH;
+unsigned long mocChongDoiD5Ms = 0;
+bool dangNhanD6 = false;
+bool daGiuD6 = false;
+unsigned long mocNhanD6Ms = 0;
+unsigned long mocChongDoiD6Ms = 0;
+
+const char KB_0[] PROGMEM = "XIN CHAO QUANG BAO LED 8X32";
+const char KB_1[] PROGMEM = "KHUYEN MAI GIAM GIA 30% HOM NAY";
+const char KB_2[] PROGMEM = "HE THONG HOAT DONG BINH THUONG";
+const char KB_3[] PROGMEM = "CHUC MOT NGAY TOT LANH";
+const char* const BANG_KICH_BAN[] PROGMEM = {KB_0, KB_1, KB_2, KB_3};
 
 struct CauHinhHieuUng {
   const char* ma;
@@ -130,28 +154,113 @@ void capNhatManHinhLed() {
   manHinhLed.displayReset();
 }
 
+void napKichBanProgmem(uint8_t chiSo) {
+  const char* diaChi = (const char*)pgm_read_word(&(BANG_KICH_BAN[chiSo % 4]));
+  strncpy_P(noiDungHienThi, diaChi, DO_DAI_CHU_TOI_DA);
+  noiDungHienThi[DO_DAI_CHU_TOI_DA] = '\0';
+}
+
+void apDungCheDoCucBo() {
+  if (cheDoCucBo == 0) {
+    napKichBanProgmem(0);
+  } else if (cheDoCucBo == 1) {
+    if (daCoCamBien) {
+      char chuoiSo[10];
+      dtostrf(nhietDoGanNhat, 1, 1, chuoiSo);
+      snprintf(noiDungHienThi, sizeof(noiDungHienThi), "%s C", chuoiSo);
+    } else {
+      strcpy_P(noiDungHienThi, PSTR("CHO ND"));
+    }
+  } else if (cheDoCucBo == 2) {
+    if (daCoCamBien) {
+      char chuoiSo[10];
+      dtostrf(doAmGanNhat, 1, 1, chuoiSo);
+      snprintf(noiDungHienThi, sizeof(noiDungHienThi), "%s %%", chuoiSo);
+    } else {
+      strcpy_P(noiDungHienThi, PSTR("CHO DA"));
+    }
+  } else {
+    napKichBanProgmem(1);
+  }
+  nguonLed = true;
+  capNhatManHinhLed();
+}
+
+void docHaiNutCung(unsigned long hienTaiMs) {
+  bool mucD5 = digitalRead(CHAN_NUT_NGUON);
+  if (trangThaiTruocD5 == HIGH && mucD5 == LOW && (hienTaiMs - mocChongDoiD5Ms >= CHONG_DOI_NUT_MS)) {
+    mocChongDoiD5Ms = hienTaiMs;
+    nguonLed = !nguonLed;
+    capNhatManHinhLed();
+    if (nguonLed) {
+      congEsp32.println(F("{\"type\":\"button\",\"action\":\"TOGGLE_POWER\",\"power\":1}"));
+      Serial.println(F("[UNO->BTN] D5 power=1"));
+    } else {
+      congEsp32.println(F("{\"type\":\"button\",\"action\":\"TOGGLE_POWER\",\"power\":0}"));
+      Serial.println(F("[UNO->BTN] D5 power=0"));
+    }
+  }
+  trangThaiTruocD5 = mucD5;
+
+  bool mucD6 = digitalRead(CHAN_NUT_CHE_DO);
+  if (!dangNhanD6 && mucD6 == LOW && (hienTaiMs - mocChongDoiD6Ms >= CHONG_DOI_NUT_MS)) {
+    dangNhanD6 = true;
+    daGiuD6 = false;
+    mocNhanD6Ms = hienTaiMs;
+  } else if (dangNhanD6 && mucD6 == LOW) {
+    if (!daGiuD6 && (hienTaiMs - mocNhanD6Ms >= GIU_NUT_KICH_BAN_MS)) {
+      daGiuD6 = true;
+      mocChongDoiD6Ms = hienTaiMs;
+      viTriKichBanCucBo = (viTriKichBanCucBo + 1) % 4;
+      napKichBanProgmem(viTriKichBanCucBo);
+      nguonLed = true;
+      capNhatManHinhLed();
+      congEsp32.println(F("{\"type\":\"button\",\"action\":\"NEXT_SCENARIO\"}"));
+      Serial.println(F("[UNO->BTN] D6 hold NEXT_SCENARIO"));
+    }
+  } else if (dangNhanD6 && mucD6 == HIGH) {
+    dangNhanD6 = false;
+    mocChongDoiD6Ms = hienTaiMs;
+    if (!daGiuD6) {
+      cheDoCucBo = (cheDoCucBo + 1) % 4;
+      apDungCheDoCucBo();
+      congEsp32.println(F("{\"type\":\"button\",\"action\":\"TOGGLE_MODE\"}"));
+      Serial.println(F("[UNO->BTN] D6 TOGGLE_MODE"));
+    }
+  }
+}
+
 void xuLyDongLenh(const char* dongTho) {
   if (!dongTho) return;
   const char* dongJson = strchr(dongTho, '{');
   if (!dongJson) return;
+
+  Serial.print(F("[UNO<-UART] "));
+  Serial.println(dongJson);
+
   bool canVeLai = false, chiDoiDoSang = false;
   int giaTriSo = 0;
   char boDemChu[DO_DAI_CHU_TOI_DA + 1];
 
-  if (docSoNguyenJson(dongJson, "p", giaTriSo) && ((giaTriSo != 0) != nguonLed)) {
-    nguonLed = (giaTriSo != 0);
-    canVeLai = true;
+  if (docSoNguyenJson(dongJson, "p", giaTriSo)) {
+    bool nguonMoi = (giaTriSo != 0);
+    if (nguonMoi != nguonLed) {
+      nguonLed = nguonMoi;
+      canVeLai = true;
+    }
   }
   if (docChuoiJson(dongJson, "t", boDemChu, DO_DAI_CHU_TOI_DA)) {
-    strncpy(noiDungHienThi, boDemChu, DO_DAI_CHU_TOI_DA);
-    noiDungHienThi[DO_DAI_CHU_TOI_DA] = '\0';
-    canVeLai = true;
+    if (strcmp(noiDungHienThi, boDemChu) != 0) {
+      strncpy(noiDungHienThi, boDemChu, DO_DAI_CHU_TOI_DA);
+      noiDungHienThi[DO_DAI_CHU_TOI_DA] = '\0';
+      canVeLai = true;
+    }
   }
   if (docChuoiJson(dongJson, "e", boDemChu, 2)) {
     if (strcmp(boDemChu, "PR") == 0) strcpy(boDemChu, "ST");
     else if (strcmp(boDemChu, "BL") == 0) strcpy(boDemChu, "FD");
     for (uint8_t i = 0; i < sizeof(BANG_HIEU_UNG) / sizeof(BANG_HIEU_UNG[0]); i++) {
-      if (strcmp(boDemChu, BANG_HIEU_UNG[i].ma) == 0) {
+      if (strcmp(boDemChu, BANG_HIEU_UNG[i].ma) == 0 && strcmp(hieuUngHienTai, boDemChu) != 0) {
         strcpy(hieuUngHienTai, boDemChu);
         canVeLai = true;
         break;
@@ -159,20 +268,26 @@ void xuLyDongLenh(const char* dongTho) {
     }
   }
   if (docSoNguyenJson(dongJson, "s", giaTriSo)) {
-    tocDoChay = (uint8_t)constrain(giaTriSo, 1, 100);
-    manHinhLed.setSpeed(tinhDoTreHieuUng(tocDoChay));
-    canVeLai = true;
+    uint8_t tocDoMoi = (uint8_t)constrain(giaTriSo, 1, 100);
+    if (tocDoMoi != tocDoChay) {
+      tocDoChay = tocDoMoi;
+      canVeLai = true;
+    }
   }
   if (docSoNguyenJson(dongJson, "b", giaTriSo)) {
-    doSangLed = (uint8_t)constrain(giaTriSo, 0, 15);
-    manHinhLed.setIntensity(doSangLed);
-    chiDoiDoSang = true;
+    uint8_t doSangMoi = (uint8_t)constrain(giaTriSo, 0, 15);
+    if (doSangMoi != doSangLed) {
+      doSangLed = doSangMoi;
+      manHinhLed.setIntensity(doSangLed);
+      chiDoiDoSang = true;
+    }
   }
   if (canVeLai) capNhatManHinhLed();
   else if (chiDoiDoSang && nguonLed) manHinhLed.setIntensity(doSangLed);
 }
 
 void docLienTucUart() {
+  congEsp32.listen();
   while (congEsp32.available() > 0) {
     char kyTu = (char)congEsp32.read();
     if (kyTu == '\r') continue;
@@ -196,6 +311,9 @@ void docCamBienDht(unsigned long hienTaiMs) {
   mocDocCamBienMs = hienTaiMs;
   float doAm = camBienDht.readHumidity(), nhietDo = camBienDht.readTemperature();
   if (isnan(doAm) || isnan(nhietDo)) return;
+  nhietDoGanNhat = nhietDo;
+  doAmGanNhat = doAm;
+  daCoCamBien = true;
   char chuoiNhiet[10], chuoiAm[10], goiCamBien[64];
   dtostrf(nhietDo, 1, 1, chuoiNhiet);
   dtostrf(doAm, 1, 1, chuoiAm);
@@ -205,17 +323,23 @@ void docCamBienDht(unsigned long hienTaiMs) {
 
 void setup() {
   Serial.begin(115200);
+  pinMode(CHAN_NUT_NGUON, INPUT_PULLUP);
+  pinMode(CHAN_NUT_CHE_DO, INPUT_PULLUP);
   congEsp32.begin(TOC_DO_UART);
+  congEsp32.listen();
   camBienDht.begin();
   manHinhLed.begin();
   manHinhLed.setIntensity(doSangLed);
   manHinhLed.displayClear();
   capNhatManHinhLed();
+  Serial.println(F("[UNO] Ready RX=4 TX=3 D5=PWR D6=MODE"));
 }
 
 void loop() {
+  unsigned long hienTaiMs = millis();
   docLienTucUart();
+  docHaiNutCung(hienTaiMs);
   if (nguonLed && manHinhLed.displayAnimate() && strcmp(hieuUngHienTai, "ST") != 0) manHinhLed.displayReset();
   docLienTucUart();
-  docCamBienDht(millis());
+  docCamBienDht(hienTaiMs);
 }

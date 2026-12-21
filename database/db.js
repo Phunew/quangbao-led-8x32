@@ -43,22 +43,27 @@ async function luuLichSuLenhSql(entry) {
   const client = getClient();
   const row = {
     time: String(entry.time || ''),
-    source: String(entry.source || 'web'),
-    mode: String(entry.mode || 'manual'),
+    source: String(entry.source || 'WEB'),
+    mode: String(entry.mode || 'custom'),
     power: Number(entry.power ? 1 : 0),
     text: String(entry.text || ''),
     effect: String(entry.effect || 'SL'),
-    speed: Number(entry.speed ?? 50),
-    brightness: Number(entry.brightness ?? 6),
+    speed: Number(entry.speed ?? 55),
+    brightness: Number(entry.brightness ?? 8),
     temp: entry.temp === null || entry.temp === undefined ? null : Number(entry.temp),
     hum: entry.hum === null || entry.hum === undefined ? null : Number(entry.hum),
     note: entry.note ? String(entry.note) : null,
     ts: Number(entry.ts || Date.now())
   };
-  const { error } = await client.from('lich_su_lenh').insert(row);
+  const { data, error } = await client.from('lich_su_lenh').insert(row).select().maybeSingle();
   if (error) {
-    throw new Error(`Loi ghi lich_su_lenh: ${error.message}`);
+    const { error: insertErr } = await client.from('lich_su_lenh').insert(row);
+    if (insertErr) {
+      throw new Error(`Loi ghi lich_su_lenh: ${insertErr.message}`);
+    }
+    return { id: row.ts, ...row };
   }
+  return data || { id: row.ts, ...row };
 }
 
 async function layDanhSachLichSuSql(limit = 50) {

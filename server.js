@@ -33,7 +33,7 @@ const DANH_SACH_NGUON_VANG = [
   process.env.GOLD_API_SECONDARY_URL || 'https://www.vang.today/api/prices?type=DOHNL',
 ];
 const CHE_DO_HOP_LE = ['custom', 'temp', 'hum', 'gold'];
-const HIEU_UNG_HOP_LE = ['SL', 'SR', 'PR', 'BL'];
+const HIEU_UNG_HOP_LE = ['SL', 'SR', 'PR', 'ST', 'BL', 'FD', 'WP', 'OP'];
 const KICH_BAN_NHANH = [
   'XIN CHAO QUANG BAO LED 8X32',
   'KHUYEN MAI GIAM GIA 30% HOM NAY',
@@ -359,19 +359,24 @@ khachMqtt.on('message', async (chuDe, boDem) => {
     const hanhDong = String(duLieu.action || '').toUpperCase();
     thietBi.online = true;
     thietBi.lastSeenAt = Date.now();
-    if (hanhDong === 'TOGGLE_MODE') {
+    thietBi.offlineReason = null;
+    if (hanhDong === 'TOGGLE_POWER') {
+      const nguonMoi = duLieu.power !== undefined ? (Number(duLieu.power) ? 1 : 0) : (trangThai.power ? 0 : 1);
+      await capNhatHienThi(
+        { power: nguonMoi },
+        'HARDWARE_BUTTON',
+        nguonMoi ? 'Nút D5 -> Bật LED' : 'Nút D5 -> Tắt LED'
+      );
+    } else if (hanhDong === 'TOGGLE_MODE') {
       const cheDoKe = CHE_DO_HOP_LE[(CHE_DO_HOP_LE.indexOf(trangThai.mode) + 1) % CHE_DO_HOP_LE.length];
-      await capNhatHienThi({ mode: cheDoKe, power: 1 }, 'HARDWARE_BUTTON', `Nút D5 -> chế độ ${cheDoKe}`);
+      await capNhatHienThi({ mode: cheDoKe, power: 1 }, 'HARDWARE_BUTTON', `Nút D6 -> chế độ ${cheDoKe}`);
     } else if (hanhDong === 'NEXT_SCENARIO') {
       trangThai.viTriKichBan = (trangThai.viTriKichBan + 1) % KICH_BAN_NHANH.length;
       await capNhatHienThi(
         { mode: 'custom', text: KICH_BAN_NHANH[trangThai.viTriKichBan], power: 1 },
         'HARDWARE_BUTTON',
-        `Nút D6 -> kịch bản #${trangThai.viTriKichBan + 1}`
+        `Nút D6 (giữ) -> kịch bản #${trangThai.viTriKichBan + 1}`
       );
-    } else if (hanhDong === 'TOGGLE_POWER') {
-      const nguonMoi = trangThai.power ? 0 : 1;
-      await capNhatHienThi({ power: nguonMoi }, 'HARDWARE_BUTTON', nguonMoi ? 'Nút D6 (giữ) -> Bật LED' : 'Nút D6 (giữ) -> Tắt LED');
     }
   }
 });
@@ -428,6 +433,14 @@ ungDung.get('/api/report', async (yeuCau, phanHoi) => {
     const temps = sensors.map((s) => Number(s.temp)).filter(Number.isFinite);
     const hums = sensors.map((s) => Number(s.hum)).filter(Number.isFinite);
     const avg = (arr) => (arr.length ? Number((arr.reduce((a, b) => a + b, 0) / arr.length).toFixed(1)) : null);
+    const thoiGianTao = layGioVietNam();
+    const nhietDoTrungBinh = avg(temps);
+    const nhietDoCaoNhat = temps.length ? Math.max(...temps) : null;
+    const nhietDoThapNhat = temps.length ? Math.min(...temps) : null;
+    const doAmTrungBinh = avg(hums);
+    const doAmCaoNhat = hums.length ? Math.max(...hums) : null;
+    const doAmThapNhat = hums.length ? Math.min(...hums) : null;
+    const soLanVuot35Do = temps.filter((t) => t > NGUONG_CANH_BAO_NHIET_DO).length;
 
     const chart = sensors.slice(-SO_MAU_BIEU_DO).map((s) => ({
       time: s.time,
@@ -439,15 +452,31 @@ ungDung.get('/api/report', async (yeuCau, phanHoi) => {
 
     phanHoi.json({
       ok: true,
-      generatedAt: layGioVietNam(),
+      thoiGianTao,
+      generatedAt: thoiGianTao,
       threshold: NGUONG_CANH_BAO_NHIET_DO,
+      tongSoLenh: history.length,
+      tongSoMauCamBien: sensors.length,
+      thongKeCamBien: {
+        nhietDoTrungBinh,
+        nhietDoCaoNhat,
+        nhietDoThapNhat,
+        doAmTrungBinh,
+        doAmCaoNhat,
+        doAmThapNhat,
+        soLanVuot35Do,
+      },
+      mauGanNhat: chart,
+      lichSuLenh: items,
       summary: {
         sensorCount: sensors.length,
-        avgTemp: avg(temps),
-        maxTemp: temps.length ? Math.max(...temps) : null,
-        minTemp: temps.length ? Math.min(...temps) : null,
-        avgHum: avg(hums),
-        alertCount: temps.filter((t) => t >= NGUONG_CANH_BAO_NHIET_DO).length,
+        avgTemp: nhietDoTrungBinh,
+        maxTemp: nhietDoCaoNhat,
+        minTemp: nhietDoThapNhat,
+        avgHum: doAmTrungBinh,
+        maxHum: doAmCaoNhat,
+        minHum: doAmThapNhat,
+        alertCount: soLanVuot35Do,
         commandCount: history.length,
       },
       chart,

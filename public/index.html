@@ -83,7 +83,7 @@
     <header class="header">
       <div>
         <h1>Hệ thống hiển thị ma trận đèn quang báo 8×32</h1>
-        <p>Arduino Uno · MAX7219 · DHT11 · ESP32-S3 · MQTT HiveMQ Realtime</p>
+        <p>Arduino Uno · MAX7219 · DHT11 · Nút D5/D6 · ESP32-S3 · HiveMQ · Supabase</p>
       </div>
       <div id="vienTrangThaiWs" class="ws-pill"><span class="ws-dot"></span><span id="chuTrangThaiWs">Đang kết nối...</span></div>
     </header>
@@ -151,8 +151,10 @@
             <select id="chonHieuUng">
               <option value="SL">Cuộn trái (SL)</option>
               <option value="SR">Cuộn phải (SR)</option>
-              <option value="PR">Đứng yên, căn giữa (PR)</option>
-              <option value="BL">Nhấp nháy (BL)</option>
+              <option value="PR">Đứng yên, căn giữa (PR/ST)</option>
+              <option value="BL">Mờ dần / Nhấp nháy (BL/FD)</option>
+              <option value="WP">Quét màn (WP)</option>
+              <option value="OP">Mở ra từ giữa (OP)</option>
             </select>
           </div>
           <div class="field">
@@ -171,7 +173,7 @@
       <div class="card-top">
         <div>
           <h2>Báo cáo thống kê (Báo cáo TK)</h2>
-          <div id="moTaBaoCao" class="card-meta">Thống kê trên tối đa 200 mẫu DHT11 gần nhất</div>
+          <div id="moTaBaoCao" class="card-meta">Thống kê dữ liệu cảm biến DHT11 lưu trên Supabase (24 giờ gần nhất)</div>
         </div>
         <div class="btn-group">
           <button id="nutLamMoiBaoCao" type="button" class="btn btn-secondary">Làm mới TK</button>
@@ -265,7 +267,16 @@
       '}':[0x00,0x41,0x36,0x08,0x00], '~':[0x10,0x08,0x08,0x10,0x08]
     };
     const TEN_CHE_DO = { custom: 'Văn bản', temp: 'Nhiệt độ', hum: 'Độ ẩm', gold: 'Giá vàng' };
-    const TEN_HIEU_UNG = { SL: 'Cuộn trái (SL)', SR: 'Cuộn phải (SR)', PR: 'Đứng yên (PR)', BL: 'Nhấp nháy (BL)' };
+    const TEN_HIEU_UNG = {
+      SL: 'Cuộn trái (SL)',
+      SR: 'Cuộn phải (SR)',
+      PR: 'Đứng yên (PR/ST)',
+      ST: 'Đứng yên (ST)',
+      BL: 'Mờ dần / Nhấp nháy (BL/FD)',
+      FD: 'Mờ dần (FD)',
+      WP: 'Quét màn (WP)',
+      OP: 'Mở ra (OP)'
+    };
     const trangThaiGiaoDien = {
       cheDo: 'custom',
       nguonLed: 1,
@@ -436,7 +447,7 @@
       for (let i = 0; i < Math.min(SO_COT, cotChu.length); i++) khungCanGiua[viTriBatDau + i] = cotChu[i];
 
       if (!trangThaiGiaoDien.nguonLed) return;
-      if (trangThaiGiaoDien.hieuUngHienThi === 'PR') {
+      if (trangThaiGiaoDien.hieuUngHienThi === 'PR' || trangThaiGiaoDien.hieuUngHienThi === 'ST') {
         veMaTranLed(khungCanGiua, 1);
         return;
       }
@@ -455,9 +466,19 @@
             const chiSo = c - viTriCuon;
             if (chiSo >= 0 && chiSo < cotChu.length) khung[c] = cotChu[chiSo];
           }
-        } else if (trangThaiGiaoDien.hieuUngHienThi === 'BL') {
+        } else if (trangThaiGiaoDien.hieuUngHienThi === 'BL' || trangThaiGiaoDien.hieuUngHienThi === 'FD') {
           khung.set(khungCanGiua);
           heSoSang = Math.floor(daQuaMs / Math.max(180, buocMs * 6)) % 2 === 0 ? 1 : 0.08;
+        } else if (trangThaiGiaoDien.hieuUngHienThi === 'WP') {
+          const cotQuet = Math.floor(daQuaMs / Math.max(25, buocMs)) % (SO_COT + 12);
+          const gioiHan = Math.min(SO_COT, cotQuet);
+          for (let c = 0; c < gioiHan; c++) khung[c] = khungCanGiua[c];
+        } else if (trangThaiGiaoDien.hieuUngHienThi === 'OP') {
+          const nua = Math.floor(daQuaMs / Math.max(30, buocMs)) % (SO_COT / 2 + 10);
+          const rongMo = Math.min(SO_COT / 2, nua);
+          const batDauMo = SO_COT / 2 - rongMo;
+          const ketThucMo = SO_COT / 2 + rongMo;
+          for (let c = batDauMo; c < ketThucMo; c++) khung[c] = khungCanGiua[c];
         }
         veMaTranLed(khung, heSoSang);
         maKhungHinh = requestAnimationFrame(capNhatKhung);
@@ -529,19 +550,30 @@
     }
 
     function capNhatBaoCaoThongKe(baoCao) {
-      if (!baoCao || !baoCao.thongKeCamBien) return;
+      if (!baoCao) return;
+      const tk = baoCao.thongKeCamBien || (baoCao.summary ? {
+        nhietDoTrungBinh: baoCao.summary.avgTemp,
+        nhietDoCaoNhat: baoCao.summary.maxTemp,
+        nhietDoThapNhat: baoCao.summary.minTemp,
+        doAmTrungBinh: baoCao.summary.avgHum,
+        doAmCaoNhat: baoCao.summary.maxHum,
+        doAmThapNhat: baoCao.summary.minHum,
+        soLanVuot35Do: baoCao.summary.alertCount
+      } : null);
+      if (!tk) return;
       duLieuBaoCao = baoCao;
-      const tk = baoCao.thongKeCamBien;
       layPhanTu('tkNhietTb').textContent = dinhDangSo(tk.nhietDoTrungBinh, ' °C');
       layPhanTu('tkNhietBien').textContent = `Cao nhất: ${dinhDangSo(tk.nhietDoCaoNhat, '°C')} · Thấp nhất: ${dinhDangSo(tk.nhietDoThapNhat, '°C')}`;
       layPhanTu('tkAmTb').textContent = dinhDangSo(tk.doAmTrungBinh, ' %');
       layPhanTu('tkAmBien').textContent = `Cao nhất: ${dinhDangSo(tk.doAmCaoNhat, '%')} · Thấp nhất: ${dinhDangSo(tk.doAmThapNhat, '%')}`;
       layPhanTu('tkVuot35').textContent = `${tk.soLanVuot35Do || 0} lần`;
       layPhanTu('tkVuot35').className = 'r-main ' + ((tk.soLanVuot35Do || 0) > 0 ? 'text-err' : 'text-ok');
-      layPhanTu('tkSoMau').textContent = `Đã ghi nhận ${baoCao.tongSoMauCamBien || 0} mẫu DHT11`;
-      layPhanTu('tkTongLenh').textContent = `${baoCao.tongSoLenh || 0} lệnh`;
-      layPhanTu('tkGioBaoCao').textContent = `Cập nhật: ${baoCao.thoiGianTao || '--'}`;
-      veBieuDoCamBien(baoCao.mauGanNhat || []);
+      const tongMau = baoCao.tongSoMauCamBien ?? baoCao.summary?.sensorCount ?? 0;
+      const tongLenh = baoCao.tongSoLenh ?? baoCao.summary?.commandCount ?? 0;
+      layPhanTu('tkSoMau').textContent = `Đã ghi nhận ${tongMau} mẫu DHT11`;
+      layPhanTu('tkTongLenh').textContent = `${tongLenh} lệnh`;
+      layPhanTu('tkGioBaoCao').textContent = `Cập nhật: ${baoCao.thoiGianTao || baoCao.generatedAt || '--'}`;
+      veBieuDoCamBien(baoCao.mauGanNhat || baoCao.chart || []);
     }
 
     async function taiBaoCaoThongKe(hienThongBaoXong = false) {
@@ -624,14 +656,16 @@
     }
 
     function capNhatBangLichSu(danhSach) {
-      const danhSachLichSu = Array.isArray(danhSach) ? danhSach : [];
+      const danhSachLichSu = Array.isArray(danhSach) ? danhSach.filter((dong) => dong && typeof dong === 'object') : [];
       layPhanTu('soLuongLichSu').textContent = `${danhSachLichSu.length} bản ghi`;
       layPhanTu('bangLichSu').innerHTML = danhSachLichSu.length === 0
         ? '<tr><td colspan="6" style="text-align:center;color:#64748b;padding:16px">Chưa có lịch sử lệnh</td></tr>'
         : danhSachLichSu.map((dong) => {
-            const lopNguon = dong.source === 'AUTO' ? 'b-auto' : dong.source === 'HARDWARE_BUTTON' ? 'b-btn' : 'b-web';
-            const tenNguon = dong.source === 'AUTO' ? 'Tự động' : dong.source === 'HARDWARE_BUTTON' ? 'Nút cứng' : 'Web';
-            return `<tr><td>${dong.time || '--'}</td><td><span class="badge ${lopNguon}">${tenNguon}</span></td><td><span class="badge b-mode">${TEN_CHE_DO[dong.mode] || dong.mode}</span></td><td><code>${(dong.power ? dong.text : '(TẮT LED)').replace(/</g, '&lt;')}</code></td><td>${dong.effect} / ${dong.speed} / ${dong.brightness}</td><td style="color:#64748b">${dong.note || '--'}</td></tr>`;
+            const nguon = String(dong.source || 'WEB').toUpperCase();
+            const lopNguon = nguon === 'AUTO' ? 'b-auto' : nguon === 'HARDWARE_BUTTON' ? 'b-btn' : 'b-web';
+            const tenNguon = nguon === 'AUTO' ? 'Tự động' : nguon === 'HARDWARE_BUTTON' ? 'Nút cứng' : 'Web';
+            const chuHien = String(dong.power ? (dong.text || '') : '(TẮT LED)').replace(/</g, '&lt;');
+            return `<tr><td>${dong.time || '--'}</td><td><span class="badge ${lopNguon}">${tenNguon}</span></td><td><span class="badge b-mode">${TEN_CHE_DO[dong.mode] || dong.mode || '--'}</span></td><td><code>${chuHien}</code></td><td>${dong.effect || 'SL'} / ${dong.speed ?? 55} / ${dong.brightness ?? 8}</td><td style="color:#64748b">${dong.note || '--'}</td></tr>`;
           }).join('');
     }
 
@@ -661,7 +695,8 @@
           : trangThaiGiaoDien.noiDungHienThi;
         capNhatXemTruoc();
       }
-      layPhanTu('chonHieuUng').value = trangThaiGiaoDien.hieuUngHienThi;
+      const hieuUngChon = trangThaiGiaoDien.hieuUngHienThi === 'ST' ? 'PR' : trangThaiGiaoDien.hieuUngHienThi === 'FD' ? 'BL' : trangThaiGiaoDien.hieuUngHienThi;
+      layPhanTu('chonHieuUng').value = hieuUngChon;
       layPhanTu('thanhTocDo').value = trangThaiGiaoDien.tocDoChay;
       layPhanTu('giaTriTocDo').textContent = String(trangThaiGiaoDien.tocDoChay);
       layPhanTu('thanhDoSang').value = trangThaiGiaoDien.doSangLed;
