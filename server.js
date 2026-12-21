@@ -22,7 +22,8 @@ const CHU_DE_MQTT = {
   camBien: `${TIEN_TO_TOPIC}sensor`,
   nutBam: `${TIEN_TO_TOPIC}button`,
 };
-const SO_LICH_SU_TOI_DA = 20;
+const SO_LICH_SU_HIEN_THI = 20;
+const SO_LICH_SU_LAY_SQL = 500;
 const SO_MAU_BIEU_DO = 30;
 const NGUONG_CANH_BAO_NHIET_DO = 35;
 const THOI_GIAN_MAT_KET_NOI_MS = 35000;
@@ -100,10 +101,29 @@ function layGioVietNam() {
   return new Date().toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', hour12: false });
 }
 
+function chuanHoaBanGhiLichSu(banGhi, duPhong = {}) {
+  const nguonHopLe = banGhi && typeof banGhi === 'object' ? banGhi : {};
+  return {
+    id: nguonHopLe.id ?? duPhong.id ?? duPhong.ts ?? Date.now(),
+    time: nguonHopLe.time || duPhong.time || layGioVietNam(),
+    source: nguonHopLe.source || duPhong.source || 'SYSTEM',
+    mode: nguonHopLe.mode || duPhong.mode || trangThai.mode,
+    power: nguonHopLe.power !== undefined ? nguonHopLe.power : (duPhong.power ?? trangThai.power),
+    text: nguonHopLe.text ?? duPhong.text ?? trangThai.displayText,
+    effect: nguonHopLe.effect || duPhong.effect || trangThai.effect,
+    speed: nguonHopLe.speed ?? duPhong.speed ?? trangThai.speed,
+    brightness: nguonHopLe.brightness ?? duPhong.brightness ?? trangThai.brightness,
+    temp: nguonHopLe.temp !== undefined ? nguonHopLe.temp : (duPhong.temp ?? null),
+    hum: nguonHopLe.hum !== undefined ? nguonHopLe.hum : (duPhong.hum ?? null),
+    note: nguonHopLe.note ?? duPhong.note ?? '',
+    ts: nguonHopLe.ts ?? duPhong.ts ?? Date.now(),
+  };
+}
+
 async function luuThemLichSu(nguon, ghiChu) {
   const banGhi = {
     time: layGioVietNam(),
-    source: nguon,
+    source: nguon || 'WEB',
     mode: trangThai.mode,
     power: trangThai.power,
     text: trangThai.displayText,
@@ -115,13 +135,14 @@ async function luuThemLichSu(nguon, ghiChu) {
     note: ghiChu,
     ts: Date.now(),
   };
-  let banGhiDaLuu = { id: banGhi.ts, ...banGhi };
+  let banGhiDaLuu = chuanHoaBanGhiLichSu(null, banGhi);
   try {
-    banGhiDaLuu = await luuLichSuLenhSql(banGhi);
+    const ketQuaSql = await luuLichSuLenhSql(banGhi);
+    banGhiDaLuu = chuanHoaBanGhiLichSu(ketQuaSql, banGhi);
   } catch (loi) {
     console.error('Loi luu lich su Supabase:', loi.message);
   }
-  danhSachLichSu = [banGhiDaLuu, ...danhSachLichSu].slice(0, SO_LICH_SU_TOI_DA);
+  danhSachLichSu = [banGhiDaLuu, ...danhSachLichSu.filter((item) => item && typeof item === 'object')].slice(0, SO_LICH_SU_HIEN_THI);
   return banGhiDaLuu;
 }
 
@@ -227,7 +248,7 @@ async function layGiaVangSjc(capNhatNeuDangHienThi = true) {
         phatTrangThaiChoWeb();
         return { ok: true, gold: giaVang };
       }
-    } catch {}
+    } catch { }
   }
   giaVang = {
     ...giaVang,
@@ -373,14 +394,22 @@ ungDung.get('/api/health', (yeuCau, phanHoi) => {
 });
 ungDung.get('/api/state', (yeuCau, phanHoi) => phanHoi.json(layTrangThaiDayDu()));
 ungDung.post('/api/display', async (yeuCau, phanHoi) => {
-  const ketQua = await capNhatHienThi(yeuCau.body || {}, 'WEB');
-  phanHoi.json({ ok: true, ...ketQua });
+  try {
+    const ketQua = await capNhatHienThi(yeuCau.body || {}, 'WEB');
+    phanHoi.json({ ok: true, ...ketQua });
+  } catch (loi) {
+    console.error('Loi /api/display:', loi.message);
+    phanHoi.status(500).json({ ok: false, error: 'Không thể cập nhật hiển thị' });
+  }
 });
 ungDung.post('/api/gold/refresh', async (yeuCau, phanHoi) => phanHoi.json(await layGiaVangSjc(true)));
 ungDung.get('/api/logs', async (yeuCau, phanHoi) => {
   try {
-    const raw = await layDanhSachLichSuSql(SO_LICH_SU_TOI_DA);
-    const items = Array.isArray(raw) ? raw : (raw?.items || []);
+    const gioiHan = Math.max(1, Math.min(200, Number(yeuCau.query.limit) || SO_LICH_SU_HIEN_THI));
+    const raw = await layDanhSachLichSuSql(gioiHan);
+    const items = (Array.isArray(raw) ? raw : (raw?.items || []))
+      .filter((item) => item && typeof item === 'object')
+      .map((item) => chuanHoaBanGhiLichSu(item));
     phanHoi.json({ ok: true, items, total: items.length });
   } catch (loi) {
     console.error('Loi /api/logs:', loi.message);
@@ -391,8 +420,10 @@ ungDung.get('/api/report', async (yeuCau, phanHoi) => {
   try {
     const hours = Number(yeuCau.query.hours) || 24;
     const baoCao = await layThongKeBaoCaoSql(hours);
-    const sensors = Array.isArray(baoCao?.sensors) ? baoCao.sensors : [];
-    const history = Array.isArray(baoCao?.history) ? baoCao.history : [];
+    const sensors = Array.isArray(baoCao?.sensors) ? baoCao.sensors.filter((s) => s && typeof s === 'object') : [];
+    const history = (Array.isArray(baoCao?.history) ? baoCao.history : [])
+      .filter((h) => h && typeof h === 'object')
+      .map((h) => chuanHoaBanGhiLichSu(h));
 
     const temps = sensors.map((s) => Number(s.temp)).filter(Number.isFinite);
     const hums = sensors.map((s) => Number(s.hum)).filter(Number.isFinite);
@@ -404,7 +435,7 @@ ungDung.get('/api/report', async (yeuCau, phanHoi) => {
       hum: s.hum,
       ts: s.ts,
     }));
-    const items = history.slice(0, SO_LICH_SU_TOI_DA);
+    const items = history.slice(0, SO_LICH_SU_HIEN_THI);
 
     phanHoi.json({
       ok: true,
@@ -438,10 +469,15 @@ kenhSocket.on('connection', (ketNoi) => ketNoi.emit('state', layTrangThaiDayDu()
 async function khoiDongMayChu() {
   await khoiTaoCoSoDuLieu();
   try {
-    const lichSuBanDau = await layDanhSachLichSuSql(SO_LICH_SU_TOI_DA);
-    danhSachLichSu = Array.isArray(lichSuBanDau) ? lichSuBanDau : (lichSuBanDau?.items || []);
+    const lichSuBanDau = await layDanhSachLichSuSql(SO_LICH_SU_LAY_SQL);
+    const mangLichSu = Array.isArray(lichSuBanDau) ? lichSuBanDau : (lichSuBanDau?.items || []);
+    danhSachLichSu = mangLichSu
+      .filter((item) => item && typeof item === 'object')
+      .map((item) => chuanHoaBanGhiLichSu(item))
+      .slice(0, SO_LICH_SU_HIEN_THI);
   } catch (loi) {
     console.error('Loi tai lich su ban dau:', loi.message);
+    danhSachLichSu = [];
   }
   trangThai.displayText = taoChuoiHienThi(trangThai.mode, trangThai.text);
   mayChuHttp.listen(CONG_CHAY, DIA_CHI_LANG_NGHE, () => {
